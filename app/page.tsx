@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
   FileText,
@@ -12,54 +12,46 @@ import {
   MousePointerClick,
   Eye,
   TrendingUp,
-  MoreHorizontal,
   Menu,
   X,
   Code2,
+  Pencil,
 } from "lucide-react";
-
-const initialPages = [
-  {
-    id: 1,
-    name: "My First Landing Page",
-    slug: "my-first-page",
-    status: "Draft",
-    visitors: 0,
-    updated: "Just now",
-  },
-  {
-    id: 2,
-    name: "Summer Campaign",
-    slug: "summer-campaign",
-    status: "Published",
-    visitors: 1248,
-    updated: "2 days ago",
-  },
-  {
-    id: 3,
-    name: "Special Offer",
-    slug: "special-offer",
-    status: "Published",
-    visitors: 856,
-    updated: "5 days ago",
-  },
-];
+import { getPages, type LandingPage } from "@/lib/storage";
 
 export default function Dashboard() {
   const [activeMenu, setActiveMenu] = useState("Dashboard");
   const [search, setSearch] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
-  const [pages] = useState(initialPages);
+  const [pages, setPages] = useState<LandingPage[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    setPages(getPages());
+    setLoaded(true);
+  }, []);
 
   const filteredPages = pages.filter((page) =>
     page.name.toLowerCase().includes(search.toLowerCase())
   );
+
+  const publishedCount = pages.filter(
+    (page) => page.status === "published"
+  ).length;
 
   const navigation = [
     { name: "Dashboard", icon: LayoutDashboard },
     { name: "Landing Pages", icon: FileText },
     { name: "Analytics", icon: BarChart3 },
   ];
+
+  function formatDate(date: string) {
+    const value = new Date(date);
+
+    if (Number.isNaN(value.getTime())) return "Unknown";
+
+    return value.toLocaleDateString();
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -184,12 +176,12 @@ export default function Dashboard() {
                 },
                 {
                   title: "Published Pages",
-                  value: pages.filter((p) => p.status === "Published").length,
+                  value: publishedCount,
                   icon: Globe,
                 },
                 {
                   title: "Total Visitors",
-                  value: pages.reduce((sum, p) => sum + p.visitors, 0).toLocaleString(),
+                  value: "0",
                   icon: Eye,
                 },
                 {
@@ -211,9 +203,14 @@ export default function Dashboard() {
                         <Icon size={19} />
                       </div>
                     </div>
-                    <h3 className="text-2xl font-extrabold">{stat.value}</h3>
+                    <h3 className="text-2xl font-extrabold">
+                      {stat.value}
+                    </h3>
                     <p className="mt-2 text-xs text-slate-400">
-                      Demo workspace data
+                      {stat.title === "Total Visitors" ||
+                      stat.title === "Total Clicks"
+                        ? "Analytics not connected yet"
+                        : "Your saved workspace pages"}
                     </p>
                   </div>
                 );
@@ -226,7 +223,7 @@ export default function Dashboard() {
                   <div>
                     <h3 className="font-bold">Traffic Overview</h3>
                     <p className="mt-1 text-xs text-slate-400">
-                      Visitor analytics will appear here.
+                      Visitor analytics will appear here after tracking is connected.
                     </p>
                   </div>
                   <TrendingUp className="text-blue-600" size={22} />
@@ -238,7 +235,7 @@ export default function Dashboard() {
                     No analytics data yet
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
-                    Publish a page to start tracking visitors.
+                    Visitor tracking will be added in a later step.
                   </p>
                 </div>
               </div>
@@ -246,7 +243,7 @@ export default function Dashboard() {
               <div className="rounded-2xl border border-slate-200 bg-white p-6">
                 <h3 className="font-bold">Traffic Sources</h3>
                 <p className="mt-1 text-xs text-slate-400">
-                  Where your visitors come from.
+                  Traffic source reports will appear here.
                 </p>
 
                 <div className="mt-8 space-y-5">
@@ -255,7 +252,9 @@ export default function Dashboard() {
                       <div key={source}>
                         <div className="mb-2 flex justify-between text-sm">
                           <span className="text-slate-600">{source}</span>
-                          <span className="font-semibold text-slate-400">0%</span>
+                          <span className="font-semibold text-slate-400">
+                            —
+                          </span>
                         </div>
                         <div className="h-2 rounded-full bg-slate-100" />
                       </div>
@@ -270,7 +269,7 @@ export default function Dashboard() {
                 <div>
                   <h3 className="font-bold">Your Landing Pages</h3>
                   <p className="mt-1 text-xs text-slate-400">
-                    Manage your landing page projects.
+                    Manage your saved landing page projects.
                   </p>
                 </div>
 
@@ -281,7 +280,7 @@ export default function Dashboard() {
                   />
                   <input
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(event) => setSearch(event.target.value)}
                     placeholder="Search pages..."
                     className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-blue-500 sm:w-64"
                   />
@@ -301,7 +300,16 @@ export default function Dashboard() {
                   </thead>
 
                   <tbody>
-                    {filteredPages.map((page) => (
+                    {!loaded ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="py-10 text-center text-slate-400"
+                        >
+                          Loading pages...
+                        </td>
+                      </tr>
+                    ) : filteredPages.map((page) => (
                       <tr key={page.id} className="border-t border-slate-100">
                         <td className="px-5 py-4">
                           <p className="font-bold">{page.name}</p>
@@ -313,37 +321,44 @@ export default function Dashboard() {
                         <td className="px-5 py-4">
                           <span
                             className={`rounded-full px-3 py-1 text-xs font-bold ${
-                              page.status === "Published"
+                              page.status === "published"
                                 ? "bg-green-50 text-green-600"
                                 : "bg-amber-50 text-amber-600"
                             }`}
                           >
-                            {page.status}
+                            {page.status === "published"
+                              ? "Published"
+                              : "Draft"}
                           </span>
                         </td>
 
-                        <td className="px-5 py-4 font-semibold">
-                          {page.visitors.toLocaleString()}
-                        </td>
+                        <td className="px-5 py-4 font-semibold">—</td>
 
                         <td className="px-5 py-4 text-slate-500">
-                          {page.updated}
+                          {formatDate(page.updatedAt)}
                         </td>
 
                         <td className="px-5 py-4">
                           <Link
-                            href="/editor"
-                            className="inline-flex items-center gap-1 rounded-lg p-2 text-blue-600 hover:bg-blue-50"
+                            href={`/editor?id=${encodeURIComponent(page.id)}`}
+                            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-blue-600 hover:bg-blue-50"
                           >
-                            <MoreHorizontal size={20} />
+                            <Pencil size={16} />
+                            Edit
                           </Link>
                         </td>
                       </tr>
                     ))}
-                    {filteredPages.length === 0 && (
+
+                    {loaded && filteredPages.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="py-10 text-center text-slate-400">
-                          No pages found.
+                        <td
+                          colSpan={5}
+                          className="py-10 text-center text-slate-400"
+                        >
+                          {search
+                            ? "No matching pages found."
+                            : "No pages saved yet. Create your first landing page."}
                         </td>
                       </tr>
                     )}
