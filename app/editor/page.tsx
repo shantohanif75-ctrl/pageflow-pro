@@ -11,8 +11,7 @@ import {
   Tablet,
   CheckCircle,
 } from "lucide-react";
-
-const STORAGE_KEY = "pageflow-pro-draft";
+import { getPage, savePage } from "@/lib/storage";
 
 const DEFAULT_CODE = `<!DOCTYPE html>
 <html lang="en">
@@ -47,32 +46,55 @@ const DEFAULT_CODE = `<!DOCTYPE html>
 
 export default function EditorPage() {
   const [code, setCode] = useState(DEFAULT_CODE);
+  const [pageName, setPageName] = useState("My Landing Page");
+  const [pageId, setPageId] = useState("");
   const [device, setDevice] = useState("desktop");
   const [saved, setSaved] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    try {
-      const draft = localStorage.getItem(STORAGE_KEY);
-      if (draft !== null) setCode(draft);
-    } catch {
-      // Storage may be unavailable.
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("id");
+
+    if (id) {
+      const page = getPage(id);
+
+      if (page) {
+        setPageId(page.id);
+        setPageName(page.name);
+        setCode(page.code);
+        setSaved(true);
+      }
     }
+
     setLoaded(true);
   }, []);
-
-  function saveDraft() {
-    try {
-      localStorage.setItem(STORAGE_KEY, code);
-      setSaved(true);
-    } catch {
-      alert("Could not save draft. Please check browser storage.");
-    }
-  }
 
   function updateCode(value: string) {
     setCode(value);
     setSaved(false);
+  }
+
+  function saveDraft() {
+    try {
+      const page = savePage({
+        id: pageId || undefined,
+        name: pageName,
+        code,
+      });
+
+      setPageId(page.id);
+      setPageName(page.name);
+      setSaved(true);
+
+      window.history.replaceState(
+        {},
+        "",
+        `/editor?id=${encodeURIComponent(page.id)}`
+      );
+    } catch {
+      alert("Could not save page. Please try again.");
+    }
   }
 
   return (
@@ -82,9 +104,12 @@ export default function EditorPage() {
           <a href="/" className="text-slate-500">
             <ArrowLeft size={21} />
           </a>
+
           <div>
             <h1 className="font-bold">Landing Page Editor</h1>
-            <p className="text-xs text-slate-400">Single Code Editor</p>
+            <p className="text-xs text-slate-400">
+              Single Code Editor
+            </p>
           </div>
         </div>
 
@@ -98,13 +123,35 @@ export default function EditorPage() {
         </button>
       </header>
 
-      <div className="grid min-h-[calc(100vh-73px)] grid-cols-1 lg:grid-cols-2">
+      <div className="border-b bg-white px-4 py-4">
+        <label className="mb-2 block text-sm font-semibold text-slate-700">
+          Landing Page Name
+        </label>
+
+        <input
+          type="text"
+          value={pageName}
+          onChange={(event) => {
+            setPageName(event.target.value);
+            setSaved(false);
+          }}
+          placeholder="Enter landing page name"
+          className="w-full max-w-xl rounded-lg border border-slate-300 px-3 py-3 text-sm outline-none focus:border-blue-500"
+        />
+
+        <p className="mt-2 text-xs text-slate-400">
+          Give your landing page a name before saving.
+        </p>
+      </div>
+
+      <div className="grid min-h-[calc(100vh-150px)] grid-cols-1 lg:grid-cols-2">
         <section className="flex min-h-[500px] flex-col border-r bg-white">
           <div className="flex items-center justify-between border-b px-4 py-3">
             <div className="flex items-center gap-2 font-bold">
               <Code2 size={18} className="text-blue-600" />
               HTML / CSS / JavaScript
             </div>
+
             <span className="text-xs text-slate-400">
               {saved ? "Draft saved" : "Unsaved changes"}
             </span>
@@ -133,6 +180,7 @@ export default function EditorPage() {
                 { name: "mobile", icon: Smartphone },
               ].map((item) => {
                 const Icon = item.icon;
+
                 return (
                   <button
                     key={item.name}
