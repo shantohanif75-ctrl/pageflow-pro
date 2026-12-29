@@ -18,6 +18,10 @@ import {
   Code2,
   Pencil,
   LogOut,
+  Smartphone,
+  Monitor,
+  Tablet,
+  RefreshCw,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import {
@@ -25,27 +29,61 @@ import {
   type DatabaseLandingPage,
 } from "@/lib/database";
 
+type AnalyticsEvent = {
+  page_id: string;
+  event_type: string;
+  source: string | null;
+  device: string | null;
+  country: string | null;
+  created_at: string;
+};
+
+type CountMap = Record<string, number>;
+
+function addCount(map: CountMap, key: string) {
+  map[key] = (map[key] || 0) + 1;
+}
+
+function getDateKey(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+function formatNumber(value: number) {
+  return value.toLocaleString();
+}
+
+function getTopItems(map: CountMap, limit = 8) {
+  return Object.entries(map)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit);
+}
+
 export default function Dashboard() {
   const router = useRouter();
 
   const [activeMenu, setActiveMenu] = useState("Dashboard");
   const [search, setSearch] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
+
   const [pages, setPages] = useState<DatabaseLandingPage[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [email, setEmail] = useState("");
 
-  const [totalVisitors, setTotalVisitors] = useState(0);
-  const [totalClicks, setTotalClicks] = useState(0);
-  const [visitorCounts, setVisitorCounts] = useState<Record<string, number>>({});
-  const [sourceCounts, setSourceCounts] = useState<Record<string, number>>({});
+  const [events, setEvents] = useState<AnalyticsEvent[]>([]);
 
   useEffect(() => {
     let active = true;
 
     async function loadDashboard() {
       try {
+        setError("");
+
         const {
           data: { session },
           error: sessionError,
@@ -69,51 +107,36 @@ export default function Dashboard() {
         setPages(userPages);
 
         const pageIds = userPages.map((page) => page.id);
+        const allEvents: AnalyticsEvent[] = [];
 
         if (pageIds.length > 0) {
-          const { data: events, error: analyticsError } =
-            await supabase
+          let offset = 0;
+          const batchSize = 1000;
+
+          while (true) {
+            const { data, error: analyticsError } = await supabase
               .from("analytics_events")
-              .select("page_id, event_type, source")
-              .in("page_id", pageIds);
+              .select(
+                "page_id, event_type, source, device, country, created_at"
+              )
+              .in("page_id", pageIds)
+              .order("created_at", { ascending: true })
+              .range(offset, offset + batchSize - 1);
 
-          if (analyticsError) throw analyticsError;
+            if (analyticsError) throw analyticsError;
 
-          const counts: Record<string, number> = {};
-          const sources: Record<string, number> = {};
+            const batch = (data || []) as AnalyticsEvent[];
+            allEvents.push(...batch);
 
-          let visitors = 0;
-          let clicks = 0;
+            if (batch.length < batchSize) break;
 
-          for (const event of events || []) {
-            if (event.event_type === "page_view") {
-              visitors++;
-
-              counts[event.page_id] =
-                (counts[event.page_id] || 0) + 1;
-
-              const source = event.source || "Direct";
-
-              sources[source] = (sources[source] || 0) + 1;
-            }
-
-            if (event.event_type === "click") {
-              clicks++;
-            }
+            offset += batchSize;
           }
-
-          if (!active) return;
-
-          setTotalVisitors(visitors);
-          setTotalClicks(clicks);
-          setVisitorCounts(counts);
-          setSourceCounts(sources);
-        } else {
-          setTotalVisitors(0);
-          setTotalClicks(0);
-          setVisitorCounts({});
-          setSourceCounts({});
         }
+
+        if (!active) return;
+
+        setEvents(allEvents);
       } catch (err) {
         if (active) {
           setError(
@@ -123,7 +146,10 @@ export default function Dashboard() {
           );
         }
       } finally {
-        if (active) setLoaded(true);
+        if (active) {
+          setLoaded(true);
+          setRefreshing(false);
+        }
       }
     }
 
@@ -144,23 +170,87 @@ export default function Dashboard() {
   }, [router]);
 
   async function handleLogout() {
-    const { error } = await supabase.auth.signOut();
+    const { error: logoutError } = await supabase.auth.signOut();
 
-    if (error) {
-      setError(error.message);
+    if (logoutError) {
+      setError(logoutError.message);
       return;
     }
 
     router.replace("/login");
   }
 
-  const filteredPages = pages.filter((page) =>
-    page.name.toLowerCase().includes(search.toLowerCase())
-  );
+  function refreshDashboard() {
+    setRefreshing(true);
+    window.location.reload();
+  }
 
   const publishedCount = pages.filter(
     (page) => page.status === "published"
   ).length;
+
+  const pageViews = events.filter(
+    (event) => event.event_type === "page_view"
+  );
+
+  const clickEvents = events.filter(
+    (event) => event.event_type === "click"
+  );
+
+  const totalViews = pageViews.length;
+  const totalClicks = clickEvents.length;
+
+  const pageViewCounts: CountMap = {};
+  const sourceCounts: CountMap = {};
+  const deviceCounts: CountMap = {};
+  const countryCounts: CountMap = {};
+
+  for (const event of pageViews) {
+    addCount(pageViewCounts, event.page_id);
+    addCount(sourceCounts, event.source || "Unknown");
+    addCount(deviceCounts, event.device || "Unknown");
+    addCount(countryCounts, event.country || "Unknown");
+  }
+
+  const today = new Date();
+  const dailyData = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(today);
+    date.setDate(today.getDate() - (6 - index));
+
+    const key = getDateKey(date);
+
+    return {
+      key,
+      label: date.toLocaleDateString("en", {
+        weekday: "short",
+      }),
+      count: 0,
+    };
+  });
+
+  const dailyMap: Record<string, number> = {};
+
+  for (const event of pageViews) {
+    const key = getDateKey(new Date(event.created_at));
+    addCount(dailyMap, key);
+  }
+
+  for (const day of dailyData) {
+    day.count = dailyMap[day.key] || 0;
+  }
+
+  const maximumDailyViews = Math.max(
+    ...dailyData.map((day) => day.count),
+    1
+  );
+
+  const topSources = getTopItems(sourceCounts);
+  const topDevices = getTopItems(deviceCounts);
+  const topCountries = getTopItems(countryCounts);
+
+  const filteredPages = pages.filter((page) =>
+    page.name.toLowerCase().includes(search.toLowerCase())
+  );
 
   const navigation = [
     { name: "Dashboard", icon: LayoutDashboard },
@@ -168,16 +258,204 @@ export default function Dashboard() {
     { name: "Analytics", icon: BarChart3 },
   ];
 
-  const topSources = Object.entries(sourceCounts)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 8);
+  function formatDate(value: string) {
+    const date = new Date(value);
 
-  function formatDate(date: string) {
-    const value = new Date(date);
+    if (Number.isNaN(date.getTime())) return "Unknown";
 
-    if (Number.isNaN(value.getTime())) return "Unknown";
+    return date.toLocaleDateString();
+  }
 
-    return value.toLocaleDateString();
+  function renderPageTable() {
+    return (
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="flex flex-col justify-between gap-4 border-b border-slate-100 p-5 sm:flex-row sm:items-center">
+          <div>
+            <h3 className="font-bold">Your Landing Pages</h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Manage your saved landing pages.
+            </p>
+          </div>
+
+          <div className="relative">
+            <Search
+              size={17}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search pages..."
+              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-blue-500 sm:w-64"
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[650px] text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-400">
+              <tr>
+                <th className="px-5 py-4">Page Name</th>
+                <th className="px-5 py-4">Status</th>
+                <th className="px-5 py-4">Page Views</th>
+                <th className="px-5 py-4">Last Updated</th>
+                <th className="px-5 py-4">Action</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {filteredPages.map((page) => (
+                <tr key={page.id} className="border-t border-slate-100">
+                  <td className="px-5 py-4">
+                    <p className="font-bold">{page.name}</p>
+                    <p className="mt-1 text-xs text-slate-400">
+                      /{page.slug}
+                    </p>
+                  </td>
+
+                  <td className="px-5 py-4">
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-bold ${
+                        page.status === "published"
+                          ? "bg-green-50 text-green-600"
+                          : "bg-amber-50 text-amber-600"
+                      }`}
+                    >
+                      {page.status === "published"
+                        ? "Published"
+                        : "Draft"}
+                    </span>
+                  </td>
+
+                  <td className="px-5 py-4 font-semibold">
+                    {formatNumber(pageViewCounts[page.id] || 0)}
+                  </td>
+
+                  <td className="px-5 py-4 text-slate-500">
+                    {formatDate(page.updated_at)}
+                  </td>
+
+                  <td className="px-5 py-4">
+                    <Link
+                      href={`/editor?id=${encodeURIComponent(page.id)}`}
+                      className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-blue-600 hover:bg-blue-50"
+                    >
+                      <Pencil size={16} />
+                      Edit
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+
+              {filteredPages.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="py-10 text-center text-slate-400"
+                  >
+                    {search
+                      ? "No matching pages found."
+                      : "No pages saved yet. Create your first landing page."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  function renderDailyChart() {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div className="mb-6 flex items-center justify-between">
+          <div>
+            <h3 className="font-bold">Daily Traffic</h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Page views over the last 7 days.
+            </p>
+          </div>
+          <TrendingUp className="text-blue-600" size={22} />
+        </div>
+
+        <div className="flex h-48 items-end gap-2 sm:gap-4">
+          {dailyData.map((day) => (
+            <div
+              key={day.key}
+              className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
+            >
+              <span className="mb-2 text-xs font-semibold text-slate-500">
+                {formatNumber(day.count)}
+              </span>
+
+              <div className="flex h-32 w-full items-end">
+                <div
+                  className="w-full rounded-t-lg bg-blue-500"
+                  style={{
+                    height: `${Math.max(
+                      (day.count / maximumDailyViews) * 100,
+                      day.count > 0 ? 4 : 0
+                    )}%`,
+                  }}
+                />
+              </div>
+
+              <span className="mt-3 text-xs text-slate-400">
+                {day.label}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  function renderBreakdown(
+    title: string,
+    description: string,
+    items: [string, number][],
+    total: number
+  ) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-5">
+        <h3 className="font-bold">{title}</h3>
+        <p className="mt-1 text-xs text-slate-400">{description}</p>
+
+        <div className="mt-6 space-y-5">
+          {items.length > 0 ? (
+            items.map(([name, count]) => {
+              const percentage =
+                total > 0 ? (count / total) * 100 : 0;
+
+              return (
+                <div key={name}>
+                  <div className="mb-2 flex justify-between gap-3 text-sm">
+                    <span className="truncate text-slate-600">
+                      {name}
+                    </span>
+                    <span className="shrink-0 font-semibold text-slate-700">
+                      {formatNumber(count)} ({percentage.toFixed(1)}%)
+                    </span>
+                  </div>
+
+                  <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full rounded-full bg-blue-500"
+                      style={{ width: `${percentage}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            <p className="py-8 text-center text-sm text-slate-400">
+              No data recorded yet.
+            </p>
+          )}
+        </div>
+      </div>
+    );
   }
 
   if (!loaded) {
@@ -214,6 +492,7 @@ export default function Dashboard() {
             <button
               className="lg:hidden"
               onClick={() => setMobileMenu(false)}
+              aria-label="Close menu"
             >
               <X size={22} />
             </button>
@@ -292,6 +571,7 @@ export default function Dashboard() {
               <button
                 className="lg:hidden"
                 onClick={() => setMobileMenu(true)}
+                aria-label="Open menu"
               >
                 <Menu size={23} />
               </button>
@@ -299,231 +579,233 @@ export default function Dashboard() {
               <h2 className="text-lg font-bold">{activeMenu}</h2>
             </div>
 
-            <span className="rounded-full bg-blue-50 px-3 py-2 text-xs font-bold text-blue-600">
-              Free Workspace
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={refreshDashboard}
+                disabled={refreshing}
+                aria-label="Refresh dashboard"
+                className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50"
+              >
+                <RefreshCw
+                  size={17}
+                  className={refreshing ? "animate-spin" : ""}
+                />
+              </button>
+
+              <span className="rounded-full bg-blue-50 px-3 py-2 text-xs font-bold text-blue-600">
+                Free Workspace
+              </span>
+            </div>
           </header>
 
           <div className="p-4 sm:p-8">
-            <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-              <div>
-                <h2 className="text-2xl font-extrabold">
-                  Welcome to PageFlow Pro
-                </h2>
-                <p className="mt-2 text-sm text-slate-500">
-                  Manage your landing pages and track their performance.
-                </p>
-              </div>
-
-              <Link
-                href="/editor"
-                className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white"
-              >
-                <Plus size={18} />
-                Create New Page
-              </Link>
-            </div>
-
             {error && (
               <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600">
                 {error}
               </div>
             )}
 
-            <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {[
-                { title: "Total Pages", value: pages.length, icon: FileText },
-                { title: "Published Pages", value: publishedCount, icon: Globe },
-                { title: "Total Visitors", value: totalVisitors, icon: Eye },
-                { title: "Total Clicks", value: totalClicks, icon: MousePointerClick },
-              ].map((stat) => {
-                const Icon = stat.icon;
-
-                return (
-                  <div
-                    key={stat.title}
-                    className="rounded-2xl border border-slate-200 bg-white p-5"
-                  >
-                    <div className="mb-4 flex items-center justify-between">
-                      <p className="text-sm text-slate-500">{stat.title}</p>
-                      <div className="rounded-xl bg-blue-50 p-2 text-blue-600">
-                        <Icon size={19} />
-                      </div>
-                    </div>
-
-                    <h3 className="text-2xl font-extrabold">
-                      {stat.value.toLocaleString()}
-                    </h3>
-
-                    <p className="mt-2 text-xs text-slate-400">
-                      {stat.title === "Total Visitors"
-                        ? "Recorded page views"
-                        : stat.title === "Total Clicks"
-                        ? "Recorded click events"
-                        : "Your Supabase workspace pages"}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="mb-8 grid grid-cols-1 gap-5 xl:grid-cols-3">
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-2">
-                <div className="mb-5 flex items-center justify-between">
+            {activeMenu === "Dashboard" && (
+              <>
+                <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                   <div>
-                    <h3 className="font-bold">Traffic Overview</h3>
-                    <p className="mt-1 text-xs text-slate-400">
-                      Total recorded page views.
+                    <h2 className="text-2xl font-extrabold">
+                      Welcome to PageFlow Pro
+                    </h2>
+                    <p className="mt-2 text-sm text-slate-500">
+                      Manage your landing pages and track their performance.
                     </p>
                   </div>
 
-                  <TrendingUp className="text-blue-600" size={22} />
+                  <Link
+                    href="/editor"
+                    className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white"
+                  >
+                    <Plus size={18} />
+                    Create New Page
+                  </Link>
                 </div>
 
-                <div className="flex h-44 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50">
-                  <BarChart3 size={35} className="text-slate-300" />
-                  <p className="mt-3 text-sm font-semibold text-slate-500">
-                    {totalVisitors.toLocaleString()} visitors recorded
-                  </p>
-                  <p className="mt-1 text-xs text-slate-400">
-                    Daily traffic chart will be added next.
-                  </p>
-                </div>
-              </div>
+                <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  {[
+                    {
+                      title: "Total Pages",
+                      value: pages.length,
+                      icon: FileText,
+                    },
+                    {
+                      title: "Published Pages",
+                      value: publishedCount,
+                      icon: Globe,
+                    },
+                    {
+                      title: "Page Views",
+                      value: totalViews,
+                      icon: Eye,
+                    },
+                    {
+                      title: "Total Clicks",
+                      value: totalClicks,
+                      icon: MousePointerClick,
+                    },
+                  ].map((stat) => {
+                    const Icon = stat.icon;
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-6">
-                <h3 className="font-bold">Traffic Sources</h3>
-                <p className="mt-1 text-xs text-slate-400">
-                  Actual recorded visitor sources.
-                </p>
-
-                <div className="mt-6 space-y-5">
-                  {topSources.length > 0 ? (
-                    topSources.map(([source, count]) => {
-                      const percentage =
-                        totalVisitors > 0
-                          ? (count / totalVisitors) * 100
-                          : 0;
-
-                      return (
-                        <div key={source}>
-                          <div className="mb-2 flex justify-between gap-3 text-sm">
-                            <span className="truncate text-slate-600">
-                              {source}
-                            </span>
-                            <span className="shrink-0 font-semibold text-slate-700">
-                              {count.toLocaleString()} ({percentage.toFixed(1)}%)
-                            </span>
-                          </div>
-
-                          <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-                            <div
-                              className="h-full rounded-full bg-blue-500"
-                              style={{ width: `${percentage}%` }}
-                            />
+                    return (
+                      <div
+                        key={stat.title}
+                        className="rounded-2xl border border-slate-200 bg-white p-5"
+                      >
+                        <div className="mb-4 flex items-center justify-between">
+                          <p className="text-sm text-slate-500">
+                            {stat.title}
+                          </p>
+                          <div className="rounded-xl bg-blue-50 p-2 text-blue-600">
+                            <Icon size={19} />
                           </div>
                         </div>
-                      );
-                    })
-                  ) : (
-                    <p className="py-8 text-center text-sm text-slate-400">
-                      No traffic source data yet.
-                    </p>
+
+                        <h3 className="text-2xl font-extrabold">
+                          {formatNumber(stat.value)}
+                        </h3>
+
+                        <p className="mt-2 text-xs text-slate-400">
+                          {stat.title === "Page Views"
+                            ? "Recorded page view events"
+                            : stat.title === "Total Clicks"
+                            ? "Recorded click events"
+                            : "Your workspace pages"}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="mb-8">
+                  {renderDailyChart()}
+                </div>
+
+                <div className="mb-8 grid grid-cols-1 gap-5 xl:grid-cols-2">
+                  {renderBreakdown(
+                    "Traffic Sources",
+                    "Where your recorded page views came from.",
+                    topSources,
+                    totalViews
+                  )}
+
+                  {renderBreakdown(
+                    "Device Analytics",
+                    "Devices used by your page visitors.",
+                    topDevices,
+                    totalViews
                   )}
                 </div>
-              </div>
-            </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white">
-              <div className="flex flex-col justify-between gap-4 border-b border-slate-100 p-5 sm:flex-row sm:items-center">
-                <div>
-                  <h3 className="font-bold">Your Landing Pages</h3>
-                  <p className="mt-1 text-xs text-slate-400">
-                    Manage your Supabase saved landing pages.
+                {renderPageTable()}
+              </>
+            )}
+
+            {activeMenu === "Landing Pages" && (
+              <>
+                <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                  <div>
+                    <h2 className="text-2xl font-extrabold">
+                      Landing Pages
+                    </h2>
+                    <p className="mt-2 text-sm text-slate-500">
+                      Create, edit and manage your landing pages.
+                    </p>
+                  </div>
+
+                  <Link
+                    href="/editor"
+                    className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white"
+                  >
+                    <Plus size={18} />
+                    Create New Page
+                  </Link>
+                </div>
+
+                {renderPageTable()}
+              </>
+            )}
+
+            {activeMenu === "Analytics" && (
+              <>
+                <div className="mb-6">
+                  <h2 className="text-2xl font-extrabold">
+                    Analytics Overview
+                  </h2>
+                  <p className="mt-2 text-sm text-slate-500">
+                    Reports based on recorded landing page events.
                   </p>
                 </div>
 
-                <div className="relative">
-                  <Search
-                    size={17}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                  />
-                  <input
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search pages..."
-                    className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-blue-500 sm:w-64"
-                  />
+                <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                    <div className="mb-3 flex items-center gap-2 text-slate-500">
+                      <Eye size={19} />
+                      <span className="text-sm">Page Views</span>
+                    </div>
+                    <p className="text-3xl font-extrabold">
+                      {formatNumber(totalViews)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                    <div className="mb-3 flex items-center gap-2 text-slate-500">
+                      <MousePointerClick size={19} />
+                      <span className="text-sm">Clicks</span>
+                    </div>
+                    <p className="text-3xl font-extrabold">
+                      {formatNumber(totalClicks)}
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[650px] text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase text-slate-400">
-                    <tr>
-                      <th className="px-5 py-4">Page Name</th>
-                      <th className="px-5 py-4">Status</th>
-                      <th className="px-5 py-4">Visitors</th>
-                      <th className="px-5 py-4">Last Updated</th>
-                      <th className="px-5 py-4">Action</th>
-                    </tr>
-                  </thead>
+                <div className="mb-6">
+                  {renderDailyChart()}
+                </div>
 
-                  <tbody>
-                    {filteredPages.map((page) => (
-                      <tr key={page.id} className="border-t border-slate-100">
-                        <td className="px-5 py-4">
-                          <p className="font-bold">{page.name}</p>
-                          <p className="mt-1 text-xs text-slate-400">
-                            /{page.slug}
-                          </p>
-                        </td>
+                <div className="mb-6 grid grid-cols-1 gap-5 xl:grid-cols-3">
+                  {renderBreakdown(
+                    "Traffic Sources",
+                    "Recorded page view sources.",
+                    topSources,
+                    totalViews
+                  )}
 
-                        <td className="px-5 py-4">
-                          <span
-                            className={`rounded-full px-3 py-1 text-xs font-bold ${
-                              page.status === "published"
-                                ? "bg-green-50 text-green-600"
-                                : "bg-amber-50 text-amber-600"
-                            }`}
-                          >
-                            {page.status === "published" ? "Published" : "Draft"}
-                          </span>
-                        </td>
+                  {renderBreakdown(
+                    "Devices",
+                    "Visitor device categories.",
+                    topDevices,
+                    totalViews
+                  )}
 
-                        <td className="px-5 py-4 font-semibold">
-                          {(visitorCounts[page.id] || 0).toLocaleString()}
-                        </td>
+                  {renderBreakdown(
+                    "Countries",
+                    "Country codes supplied by hosting headers.",
+                    topCountries,
+                    totalViews
+                  )}
+                </div>
 
-                        <td className="px-5 py-4 text-slate-500">
-                          {formatDate(page.updated_at)}
-                        </td>
+                <div className="rounded-2xl border border-blue-100 bg-blue-50 p-5">
+                  <h3 className="font-bold text-slate-800">
+                    Conversion Tracking
+                  </h3>
+                  <p className="mt-2 text-sm leading-6 text-slate-600">
+                    Conversion reporting is not enabled yet. A secure
+                    server-side postback integration is required before
+                    conversion totals can be displayed reliably.
+                  </p>
+                </div>
 
-                        <td className="px-5 py-4">
-                          <Link
-                            href={`/editor?id=${encodeURIComponent(page.id)}`}
-                            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-blue-600 hover:bg-blue-50"
-                          >
-                            <Pencil size={16} />
-                            Edit
-                          </Link>
-                        </td>
-                      </tr>
-                    ))}
-
-                    {filteredPages.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="py-10 text-center text-slate-400">
-                          {search
-                            ? "No matching pages found."
-                            : "No pages saved yet. Create your first landing page."}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                <div className="mt-6">
+                  {renderPageTable()}
+                </div>
+              </>
+            )}
 
             <p className="mt-8 text-center text-xs text-slate-400">
               © 2026 PageFlow Pro. All rights reserved.
