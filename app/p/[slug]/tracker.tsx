@@ -133,7 +133,7 @@ export default function PageTracker({
       ref={iframeRef}
       title={pageName}
       srcDoc={`${pageCode}\n${trackingScript}`}
-      sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+      sandbox="allow-scripts allow-top-navigation-by-user-activation"
       className="h-screen w-full border-0"
     />
   );
