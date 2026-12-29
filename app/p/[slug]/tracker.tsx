@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { supabase } from "@/lib/supabase";
 
 type Props = {
   pageId: string;
@@ -18,7 +17,6 @@ export default function PageTracker({ pageId }: Props) {
     async function trackVisit() {
       try {
         const params = new URLSearchParams(window.location.search);
-
         const utmSource = params.get("utm_source");
         const referrer = document.referrer;
 
@@ -59,18 +57,26 @@ export default function PageTracker({ pageId }: Props) {
           device = "Mobile";
         }
 
-        const { error } = await supabase
-          .from("analytics_events")
-          .insert({
-            page_id: pageId,
-            event_type: "page_view",
+        const response = await fetch("/api/track", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            pageId,
+            eventType: "page_view",
             source,
             device,
             referrer: referrer || null,
-          });
+          }),
+          keepalive: true,
+        });
 
-        if (error) {
-          console.error("Page tracking failed:", error.message);
+        if (!response.ok) {
+          console.error(
+            "Page tracking failed:",
+            response.status
+          );
         }
       } catch (error) {
         console.error("Analytics error:", error);
