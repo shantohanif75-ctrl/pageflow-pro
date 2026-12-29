@@ -11,7 +11,8 @@ const supabase =
     ? createClient(supabaseUrl, supabaseKey)
     : null;
 
-const allowedEvents = ["page_view", "click", "conversion"];
+// Public tracking API: conversion is intentionally excluded.
+const allowedEvents = ["page_view", "click"];
 
 export async function POST(request: NextRequest) {
   try {
