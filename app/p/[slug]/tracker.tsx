@@ -28,8 +28,7 @@ export default function PageTracker({
         source = utmSource.trim().slice(0, 100);
       } else if (referrer) {
         try {
-          const hostname = new URL(referrer).hostname
-            .replace(/^www\./, "");
+          const hostname = new URL(referrer).hostname.replace(/^www\./, "");
 
           if (hostname.includes("facebook")) source = "Facebook";
           else if (hostname.includes("instagram")) source = "Instagram";
@@ -134,7 +133,7 @@ export default function PageTracker({
       ref={iframeRef}
       title={pageName}
       srcDoc={`${pageCode}\n${trackingScript}`}
-      sandbox="allow-scripts"
+      sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       className="h-screen w-full border-0"
     />
   );
