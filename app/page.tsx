@@ -1,11 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import {
   LayoutDashboard,
   FileText,
   BarChart3,
-  Users,
   Plus,
   Search,
   Globe,
@@ -15,7 +15,7 @@ import {
   MoreHorizontal,
   Menu,
   X,
-  ExternalLink,
+  Code2,
 } from "lucide-react";
 
 const initialPages = [
@@ -49,25 +49,7 @@ export default function Dashboard() {
   const [activeMenu, setActiveMenu] = useState("Dashboard");
   const [search, setSearch] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
-  const [pages, setPages] = useState(initialPages);
-
-  function createPage() {
-    const id = Date.now();
-
-    setPages((old) => [
-      {
-        id,
-        name: "Untitled Landing Page",
-        slug: `page-${id}`,
-        status: "Draft",
-        visitors: 0,
-        updated: "Just now",
-      },
-      ...old,
-    ]);
-
-    setActiveMenu("Landing Pages");
-  }
+  const [pages] = useState(initialPages);
 
   const filteredPages = pages.filter((page) =>
     page.name.toLowerCase().includes(search.toLowerCase())
@@ -82,7 +64,6 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <div className="flex min-h-screen">
-
         <aside
           className={`fixed inset-y-0 left-0 z-50 w-64 border-r border-slate-200 bg-white p-5 transition-transform lg:static lg:translate-x-0 ${
             mobileMenu ? "translate-x-0" : "-translate-x-full"
@@ -121,7 +102,7 @@ export default function Dashboard() {
                     setActiveMenu(item.name);
                     setMobileMenu(false);
                   }}
-                  className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold transition ${
+                  className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold ${
                     activeMenu === item.name
                       ? "bg-blue-50 text-blue-600"
                       : "text-slate-500 hover:bg-slate-50"
@@ -134,18 +115,19 @@ export default function Dashboard() {
             })}
           </nav>
 
-          <div className="mt-10 rounded-2xl bg-blue-50 p-4">
-            <Globe className="mb-3 text-blue-600" size={23} />
-            <h3 className="text-sm font-bold">Publish your pages</h3>
+          <div className="mt-8 rounded-2xl bg-blue-50 p-4">
+            <Code2 className="mb-3 text-blue-600" size={23} />
+            <h3 className="text-sm font-bold">Create a landing page</h3>
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              Create and publish landing pages with your own unique URLs.
+              Paste your complete HTML, CSS and JavaScript code.
             </p>
-            <button
-              onClick={createPage}
-              className="mt-4 w-full rounded-lg bg-blue-600 py-2 text-xs font-bold text-white hover:bg-blue-700"
+
+            <Link
+              href="/editor"
+              className="mt-4 block rounded-lg bg-blue-600 py-2 text-center text-xs font-bold text-white hover:bg-blue-700"
             >
-              Create a page
-            </button>
+              Open Code Editor
+            </Link>
           </div>
         </aside>
 
@@ -157,7 +139,6 @@ export default function Dashboard() {
         )}
 
         <main className="min-w-0 flex-1">
-
           <header className="flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-8">
             <div className="flex items-center gap-3">
               <button
@@ -166,22 +147,15 @@ export default function Dashboard() {
               >
                 <Menu size={23} />
               </button>
-
               <h2 className="text-lg font-bold">{activeMenu}</h2>
             </div>
 
-            <div className="flex items-center gap-3">
-              <span className="hidden text-xs text-slate-400 sm:block">
-                Free Workspace
-              </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-600">
-                P
-              </div>
-            </div>
+            <span className="rounded-full bg-blue-50 px-3 py-2 text-xs font-bold text-blue-600">
+              Free Workspace
+            </span>
           </header>
 
           <div className="p-4 sm:p-8">
-
             <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div>
                 <h2 className="text-2xl font-extrabold">
@@ -192,17 +166,16 @@ export default function Dashboard() {
                 </p>
               </div>
 
-              <button
-                onClick={createPage}
-                className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-blue-700"
+              <Link
+                href="/editor"
+                className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white"
               >
                 <Plus size={18} />
                 Create New Page
-              </button>
+              </Link>
             </div>
 
             <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
               {[
                 {
                   title: "Total Pages",
@@ -240,7 +213,7 @@ export default function Dashboard() {
                     </div>
                     <h3 className="text-2xl font-extrabold">{stat.value}</h3>
                     <p className="mt-2 text-xs text-slate-400">
-                      Workspace overview
+                      Demo workspace data
                     </p>
                   </div>
                 );
@@ -248,7 +221,6 @@ export default function Dashboard() {
             </div>
 
             <div className="mb-8 grid grid-cols-1 gap-5 xl:grid-cols-3">
-
               <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-2">
                 <div className="mb-5 flex items-center justify-between">
                   <div>
@@ -283,11 +255,9 @@ export default function Dashboard() {
                       <div key={source}>
                         <div className="mb-2 flex justify-between text-sm">
                           <span className="text-slate-600">{source}</span>
-                          <span className="font-semibold text-slate-400">
-                            0%
-                          </span>
+                          <span className="font-semibold text-slate-400">0%</span>
                         </div>
-                        <div className="h-2 overflow-hidden rounded-full bg-slate-100" />
+                        <div className="h-2 rounded-full bg-slate-100" />
                       </div>
                     )
                   )}
@@ -296,7 +266,6 @@ export default function Dashboard() {
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white">
-
               <div className="flex flex-col justify-between gap-4 border-b border-slate-100 p-5 sm:flex-row sm:items-center">
                 <div>
                   <h3 className="font-bold">Your Landing Pages</h3>
@@ -333,10 +302,7 @@ export default function Dashboard() {
 
                   <tbody>
                     {filteredPages.map((page) => (
-                      <tr
-                        key={page.id}
-                        className="border-t border-slate-100"
-                      >
+                      <tr key={page.id} className="border-t border-slate-100">
                         <td className="px-5 py-4">
                           <p className="font-bold">{page.name}</p>
                           <p className="mt-1 text-xs text-slate-400">
@@ -365,23 +331,18 @@ export default function Dashboard() {
                         </td>
 
                         <td className="px-5 py-4">
-                          <button
-                            onClick={() => setActiveMenu("Landing Pages")}
-                            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-                            aria-label="Manage page"
+                          <Link
+                            href="/editor"
+                            className="inline-flex items-center gap-1 rounded-lg p-2 text-blue-600 hover:bg-blue-50"
                           >
                             <MoreHorizontal size={20} />
-                          </button>
+                          </Link>
                         </td>
                       </tr>
                     ))}
-
                     {filteredPages.length === 0 && (
                       <tr>
-                        <td
-                          colSpan={5}
-                          className="py-10 text-center text-slate-400"
-                        >
+                        <td colSpan={5} className="py-10 text-center text-slate-400">
                           No pages found.
                         </td>
                       </tr>
@@ -389,13 +350,11 @@ export default function Dashboard() {
                   </tbody>
                 </table>
               </div>
-
             </div>
 
             <p className="mt-8 text-center text-xs text-slate-400">
               © 2026 PageFlow Pro. All rights reserved.
             </p>
-
           </div>
         </main>
       </div>
