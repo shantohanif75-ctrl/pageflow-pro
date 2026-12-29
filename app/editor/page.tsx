@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Code2,
@@ -11,7 +12,11 @@ import {
   Tablet,
   CheckCircle,
 } from "lucide-react";
-import { getPage, savePage } from "@/lib/storage";
+import { supabase } from "@/lib/supabase";
+import {
+  getDatabasePage,
+  saveDatabasePage,
+} from "@/lib/database";
 
 const DEFAULT_CODE = `<!DOCTYPE html>
 <html lang="en">
@@ -45,40 +50,108 @@ const DEFAULT_CODE = `<!DOCTYPE html>
 </html>`;
 
 export default function EditorPage() {
+  const router = useRouter();
+
   const [code, setCode] = useState(DEFAULT_CODE);
   const [pageName, setPageName] = useState("My Landing Page");
   const [pageId, setPageId] = useState("");
   const [device, setDevice] = useState("desktop");
   const [saved, setSaved] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const id = params.get("id");
+    let active = true;
 
-    if (id) {
-      const page = getPage(id);
+    async function loadEditor() {
+      try {
+        const {
+          data: { session },
+          error: sessionError,
+        } = await supabase.auth.getSession();
 
-      if (page) {
-        setPageId(page.id);
-        setPageName(page.name);
-        setCode(page.code);
-        setSaved(true);
+        if (sessionError) throw sessionError;
+
+        if (!session) {
+          router.replace("/login");
+          return;
+        }
+
+        const params = new URLSearchParams(window.location.search);
+        const id = params.get("id");
+
+        if (id) {
+          const page = await getDatabasePage(id);
+
+          if (!page || page.user_id !== session.user.id) {
+            throw new Error("Landing page not found.");
+          }
+
+          if (!active) return;
+
+          setPageId(page.id);
+          setPageName(page.name);
+          setCode(page.code);
+          setSaved(true);
+        }
+      } catch (error) {
+        if (active) {
+          setMessage(
+            error instanceof Error
+              ? error.message
+              : "Unable to load landing page."
+          );
+        }
+      } finally {
+        if (active) setLoaded(true);
       }
     }
 
-    setLoaded(true);
-  }, []);
+    loadEditor();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || !session) {
+        router.replace("/login");
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [router]);
 
   function updateCode(value: string) {
     setCode(value);
     setSaved(false);
+    setMessage("");
   }
 
-  function saveDraft() {
+  async function saveDraft() {
+    if (saving) return;
+
+    setSaving(true);
+    setMessage("");
+
     try {
-      const page = savePage({
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+
+      if (sessionError) throw sessionError;
+
+      if (!session) {
+        router.replace("/login");
+        return;
+      }
+
+      const page = await saveDatabasePage({
         id: pageId || undefined,
+        userId: session.user.id,
         name: pageName,
         code,
       });
@@ -86,24 +159,44 @@ export default function EditorPage() {
       setPageId(page.id);
       setPageName(page.name);
       setSaved(true);
+      setMessage("Your landing page was saved successfully.");
 
       window.history.replaceState(
         {},
         "",
         `/editor?id=${encodeURIComponent(page.id)}`
       );
-    } catch {
-      alert("Could not save page. Please try again.");
+    } catch (error) {
+      setSaved(false);
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not save page. Please try again."
+      );
+    } finally {
+      setSaving(false);
     }
+  }
+
+  if (!loaded) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-white">
+        Loading editor...
+      </div>
+    );
   }
 
   return (
     <main className="min-h-screen bg-slate-100">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b bg-white px-4 py-4">
         <div className="flex items-center gap-3">
-          <a href="/" className="text-slate-500">
+          <button
+            onClick={() => router.push("/")}
+            className="text-slate-500"
+            aria-label="Back to dashboard"
+          >
             <ArrowLeft size={21} />
-          </a>
+          </button>
 
           <div>
             <h1 className="font-bold">Landing Page Editor</h1>
@@ -115,11 +208,11 @@ export default function EditorPage() {
 
         <button
           onClick={saveDraft}
-          disabled={!loaded}
+          disabled={saving || !loaded}
           className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
         >
           {saved ? <CheckCircle size={16} /> : <Save size={16} />}
-          {saved ? "Saved" : "Save Draft"}
+          {saving ? "Saving..." : saved ? "Saved" : "Save Draft"}
         </button>
       </header>
 
@@ -134,6 +227,7 @@ export default function EditorPage() {
           onChange={(event) => {
             setPageName(event.target.value);
             setSaved(false);
+            setMessage("");
           }}
           placeholder="Enter landing page name"
           className="w-full max-w-xl rounded-lg border border-slate-300 px-3 py-3 text-sm outline-none focus:border-blue-500"
@@ -142,6 +236,12 @@ export default function EditorPage() {
         <p className="mt-2 text-xs text-slate-400">
           Give your landing page a name before saving.
         </p>
+
+        {message && (
+          <p className="mt-3 text-sm text-blue-600">
+            {message}
+          </p>
+        )}
       </div>
 
       <div className="grid min-h-[calc(100vh-150px)] grid-cols-1 lg:grid-cols-2">
