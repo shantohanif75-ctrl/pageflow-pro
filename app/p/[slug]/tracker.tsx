@@ -4,59 +4,62 @@ import { useEffect, useRef } from "react";
 
 type Props = {
   pageId: string;
+  pageName: string;
+  pageCode: string;
 };
 
-export default function PageTracker({ pageId }: Props) {
+export default function PageTracker({
+  pageId,
+  pageName,
+  pageCode,
+}: Props) {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   const tracked = useRef(false);
 
   useEffect(() => {
-    if (tracked.current) return;
+    function getTrackingData() {
+      const params = new URLSearchParams(window.location.search);
+      const utmSource = params.get("utm_source");
+      const referrer = document.referrer;
 
-    tracked.current = true;
+      let source = "Direct";
 
-    async function trackVisit() {
+      if (utmSource?.trim()) {
+        source = utmSource.trim().slice(0, 100);
+      } else if (referrer) {
+        try {
+          const hostname = new URL(referrer).hostname
+            .replace(/^www\./, "");
+
+          if (hostname.includes("facebook")) source = "Facebook";
+          else if (hostname.includes("instagram")) source = "Instagram";
+          else if (hostname.includes("google")) source = "Google";
+          else if (hostname.includes("tiktok")) source = "TikTok";
+          else if (hostname.includes("youtube")) source = "YouTube";
+          else source = hostname || "Referral";
+        } catch {
+          source = "Referral";
+        }
+      }
+
+      const userAgent = navigator.userAgent;
+      let device = "Desktop";
+
+      if (/ipad|tablet/i.test(userAgent)) {
+        device = "Tablet";
+      } else if (/mobile|android|iphone/i.test(userAgent)) {
+        device = "Mobile";
+      }
+
+      return {
+        source,
+        device,
+        referrer: referrer || null,
+      };
+    }
+
+    async function sendEvent(eventType: "page_view" | "click") {
       try {
-        const params = new URLSearchParams(window.location.search);
-        const utmSource = params.get("utm_source");
-        const referrer = document.referrer;
-
-        let source = "Direct";
-
-        if (utmSource?.trim()) {
-          source = utmSource.trim().slice(0, 100);
-        } else if (referrer) {
-          try {
-            const hostname = new URL(referrer).hostname
-              .replace(/^www\./, "");
-
-            if (hostname.includes("facebook")) {
-              source = "Facebook";
-            } else if (hostname.includes("instagram")) {
-              source = "Instagram";
-            } else if (hostname.includes("google")) {
-              source = "Google";
-            } else if (hostname.includes("tiktok")) {
-              source = "TikTok";
-            } else if (hostname.includes("youtube")) {
-              source = "YouTube";
-            } else {
-              source = hostname || "Referral";
-            }
-          } catch {
-            source = "Referral";
-          }
-        }
-
-        const userAgent = navigator.userAgent;
-
-        let device = "Desktop";
-
-        if (/ipad|tablet/i.test(userAgent)) {
-          device = "Tablet";
-        } else if (/mobile|android|iphone/i.test(userAgent)) {
-          device = "Mobile";
-        }
-
         const response = await fetch("/api/track", {
           method: "POST",
           headers: {
@@ -64,27 +67,75 @@ export default function PageTracker({ pageId }: Props) {
           },
           body: JSON.stringify({
             pageId,
-            eventType: "page_view",
-            source,
-            device,
-            referrer: referrer || null,
+            eventType,
+            ...getTrackingData(),
           }),
           keepalive: true,
         });
 
         if (!response.ok) {
-          console.error(
-            "Page tracking failed:",
-            response.status
-          );
+          console.error("Tracking failed:", response.status);
         }
       } catch (error) {
         console.error("Analytics error:", error);
       }
     }
 
-    trackVisit();
+    if (!tracked.current) {
+      tracked.current = true;
+      sendEvent("page_view");
+    }
+
+    function handleMessage(event: MessageEvent) {
+      if (event.source !== iframeRef.current?.contentWindow) {
+        return;
+      }
+
+      if (
+        event.data?.type === "pageflow_click" &&
+        event.data?.pageId === pageId
+      ) {
+        sendEvent("click");
+      }
+    }
+
+    window.addEventListener("message", handleMessage);
+
+    return () => {
+      window.removeEventListener("message", handleMessage);
+    };
   }, [pageId]);
 
-  return null;
+  const trackingScript = `
+<script>
+(function () {
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+
+    if (!(target instanceof Element)) return;
+
+    var clickable = target.closest(
+      'a, button, [role="button"], input[type="submit"], input[type="button"]'
+    );
+
+    if (!clickable) return;
+
+    window.parent.postMessage({
+      type: "pageflow_click",
+      pageId: ${JSON.stringify(pageId)}
+    }, "*");
+  }, true);
+})();
+</script>
+`;
+
+  return (
+    <iframe
+      ref={iframeRef}
+      title={pageName}
+      srcDoc={`${pageCode}\n${trackingScript}`}
+      sandbox="allow-scripts"
+      className="h-screen w-full border-0"
+    />
+  );
 }
