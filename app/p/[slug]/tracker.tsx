@@ -17,16 +17,33 @@ export default function PageTracker({ pageId }: Props) {
 
     async function trackVisit() {
       try {
+        const params = new URLSearchParams(window.location.search);
+
+        const utmSource = params.get("utm_source");
         const referrer = document.referrer;
 
         let source = "Direct";
 
-        if (referrer) {
+        if (utmSource?.trim()) {
+          source = utmSource.trim().slice(0, 100);
+        } else if (referrer) {
           try {
             const hostname = new URL(referrer).hostname
               .replace(/^www\./, "");
 
-            source = hostname || "Referral";
+            if (hostname.includes("facebook")) {
+              source = "Facebook";
+            } else if (hostname.includes("instagram")) {
+              source = "Instagram";
+            } else if (hostname.includes("google")) {
+              source = "Google";
+            } else if (hostname.includes("tiktok")) {
+              source = "TikTok";
+            } else if (hostname.includes("youtube")) {
+              source = "YouTube";
+            } else {
+              source = hostname || "Referral";
+            }
           } catch {
             source = "Referral";
           }
@@ -36,7 +53,7 @@ export default function PageTracker({ pageId }: Props) {
 
         let device = "Desktop";
 
-        if (/tablet|ipad/i.test(userAgent)) {
+        if (/ipad|tablet/i.test(userAgent)) {
           device = "Tablet";
         } else if (/mobile|android|iphone/i.test(userAgent)) {
           device = "Mobile";
