@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   FileText,
@@ -16,20 +17,90 @@ import {
   X,
   Code2,
   Pencil,
+  LogOut,
 } from "lucide-react";
-import { getPages, type LandingPage } from "@/lib/storage";
+import { supabase } from "@/lib/supabase";
+import {
+  getDatabasePages,
+  type DatabaseLandingPage,
+} from "@/lib/database";
 
 export default function Dashboard() {
+  const router = useRouter();
+
   const [activeMenu, setActiveMenu] = useState("Dashboard");
   const [search, setSearch] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
-  const [pages, setPages] = useState<LandingPage[]>([]);
+  const [pages, setPages] = useState<DatabaseLandingPage[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
 
   useEffect(() => {
-    setPages(getPages());
-    setLoaded(true);
-  }, []);
+    let active = true;
+
+    async function loadDashboard() {
+      try {
+        const {
+          data: { session },
+          error: sessionError,
+        } = await supabase.auth.getSession();
+
+        if (sessionError) throw sessionError;
+
+        if (!session) {
+          router.replace("/login");
+          return;
+        }
+
+        if (!active) return;
+
+        setEmail(session.user.email || "");
+
+        const userPages = await getDatabasePages(session.user.id);
+
+        if (!active) return;
+
+        setPages(userPages);
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load your dashboard."
+          );
+        }
+      } finally {
+        if (active) setLoaded(true);
+      }
+    }
+
+    loadDashboard();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || !session) {
+        router.replace("/login");
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [router]);
+
+  async function handleLogout() {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    router.replace("/login");
+  }
 
   const filteredPages = pages.filter((page) =>
     page.name.toLowerCase().includes(search.toLowerCase())
@@ -51,6 +122,19 @@ export default function Dashboard() {
     if (Number.isNaN(value.getTime())) return "Unknown";
 
     return value.toLocaleDateString();
+  }
+
+  if (!loaded) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-white">
+        <div className="text-center">
+          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-slate-700 border-t-blue-500" />
+          <p className="text-sm text-slate-400">
+            Loading PageFlow Pro...
+          </p>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -109,7 +193,9 @@ export default function Dashboard() {
 
           <div className="mt-8 rounded-2xl bg-blue-50 p-4">
             <Code2 className="mb-3 text-blue-600" size={23} />
-            <h3 className="text-sm font-bold">Create a landing page</h3>
+            <h3 className="text-sm font-bold">
+              Create a landing page
+            </h3>
             <p className="mt-1 text-xs leading-5 text-slate-500">
               Paste your complete HTML, CSS and JavaScript code.
             </p>
@@ -120,6 +206,20 @@ export default function Dashboard() {
             >
               Open Code Editor
             </Link>
+          </div>
+
+          <div className="mt-8 border-t border-slate-100 pt-5">
+            <p className="mb-3 break-all text-xs text-slate-400">
+              {email}
+            </p>
+
+            <button
+              onClick={handleLogout}
+              className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold text-red-500 hover:bg-red-50"
+            >
+              <LogOut size={18} />
+              Logout
+            </button>
           </div>
         </aside>
 
@@ -167,6 +267,12 @@ export default function Dashboard() {
               </Link>
             </div>
 
+            {error && (
+              <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600">
+                {error}
+              </div>
+            )}
+
             <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {[
                 {
@@ -198,7 +304,9 @@ export default function Dashboard() {
                     className="rounded-2xl border border-slate-200 bg-white p-5"
                   >
                     <div className="mb-4 flex items-center justify-between">
-                      <p className="text-sm text-slate-500">{stat.title}</p>
+                      <p className="text-sm text-slate-500">
+                        {stat.title}
+                      </p>
                       <div className="rounded-xl bg-blue-50 p-2 text-blue-600">
                         <Icon size={19} />
                       </div>
@@ -209,8 +317,8 @@ export default function Dashboard() {
                     <p className="mt-2 text-xs text-slate-400">
                       {stat.title === "Total Visitors" ||
                       stat.title === "Total Clicks"
-                        ? "Analytics not connected yet"
-                        : "Your saved workspace pages"}
+                        ? "Analytics coming soon"
+                        : "Your Supabase workspace pages"}
                     </p>
                   </div>
                 );
@@ -223,7 +331,7 @@ export default function Dashboard() {
                   <div>
                     <h3 className="font-bold">Traffic Overview</h3>
                     <p className="mt-1 text-xs text-slate-400">
-                      Visitor analytics will appear here after tracking is connected.
+                      Visitor analytics will appear here.
                     </p>
                   </div>
                   <TrendingUp className="text-blue-600" size={22} />
@@ -235,7 +343,7 @@ export default function Dashboard() {
                     No analytics data yet
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
-                    Visitor tracking will be added in a later step.
+                    Visitor tracking will be connected later.
                   </p>
                 </div>
               </div>
@@ -269,7 +377,7 @@ export default function Dashboard() {
                 <div>
                   <h3 className="font-bold">Your Landing Pages</h3>
                   <p className="mt-1 text-xs text-slate-400">
-                    Manage your saved landing page projects.
+                    Manage your Supabase saved landing pages.
                   </p>
                 </div>
 
@@ -300,17 +408,11 @@ export default function Dashboard() {
                   </thead>
 
                   <tbody>
-                    {!loaded ? (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="py-10 text-center text-slate-400"
-                        >
-                          Loading pages...
-                        </td>
-                      </tr>
-                    ) : filteredPages.map((page) => (
-                      <tr key={page.id} className="border-t border-slate-100">
+                    {filteredPages.map((page) => (
+                      <tr
+                        key={page.id}
+                        className="border-t border-slate-100"
+                      >
                         <td className="px-5 py-4">
                           <p className="font-bold">{page.name}</p>
                           <p className="mt-1 text-xs text-slate-400">
@@ -335,7 +437,7 @@ export default function Dashboard() {
                         <td className="px-5 py-4 font-semibold">—</td>
 
                         <td className="px-5 py-4 text-slate-500">
-                          {formatDate(page.updatedAt)}
+                          {formatDate(page.updated_at)}
                         </td>
 
                         <td className="px-5 py-4">
@@ -350,7 +452,7 @@ export default function Dashboard() {
                       </tr>
                     ))}
 
-                    {loaded && filteredPages.length === 0 && (
+                    {filteredPages.length === 0 && (
                       <tr>
                         <td
                           colSpan={5}
