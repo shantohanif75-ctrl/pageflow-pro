@@ -36,6 +36,12 @@ export default function Dashboard() {
   const [error, setError] = useState("");
   const [email, setEmail] = useState("");
 
+  const [totalVisitors, setTotalVisitors] = useState(0);
+  const [totalClicks, setTotalClicks] = useState(0);
+  const [visitorCounts, setVisitorCounts] = useState<
+    Record<string, number>
+  >({});
+
   useEffect(() => {
     let active = true;
 
@@ -62,6 +68,45 @@ export default function Dashboard() {
         if (!active) return;
 
         setPages(userPages);
+
+        const pageIds = userPages.map((page) => page.id);
+
+        if (pageIds.length > 0) {
+          const { data: events, error: analyticsError } =
+            await supabase
+              .from("analytics_events")
+              .select("page_id, event_type")
+              .in("page_id", pageIds);
+
+          if (analyticsError) throw analyticsError;
+
+          const counts: Record<string, number> = {};
+          let visitors = 0;
+          let clicks = 0;
+
+          for (const event of events || []) {
+            if (event.event_type === "page_view") {
+              visitors++;
+
+              counts[event.page_id] =
+                (counts[event.page_id] || 0) + 1;
+            }
+
+            if (event.event_type === "click") {
+              clicks++;
+            }
+          }
+
+          if (!active) return;
+
+          setTotalVisitors(visitors);
+          setTotalClicks(clicks);
+          setVisitorCounts(counts);
+        } else {
+          setTotalVisitors(0);
+          setTotalClicks(0);
+          setVisitorCounts({});
+        }
       } catch (err) {
         if (active) {
           setError(
@@ -142,7 +187,9 @@ export default function Dashboard() {
       <div className="flex min-h-screen">
         <aside
           className={`fixed inset-y-0 left-0 z-50 w-64 border-r border-slate-200 bg-white p-5 transition-transform lg:static lg:translate-x-0 ${
-            mobileMenu ? "translate-x-0" : "-translate-x-full"
+            mobileMenu
+              ? "translate-x-0"
+              : "-translate-x-full"
           }`}
         >
           <div className="mb-10 flex items-center justify-between">
@@ -239,7 +286,10 @@ export default function Dashboard() {
               >
                 <Menu size={23} />
               </button>
-              <h2 className="text-lg font-bold">{activeMenu}</h2>
+
+              <h2 className="text-lg font-bold">
+                {activeMenu}
+              </h2>
             </div>
 
             <span className="rounded-full bg-blue-50 px-3 py-2 text-xs font-bold text-blue-600">
@@ -253,6 +303,7 @@ export default function Dashboard() {
                 <h2 className="text-2xl font-extrabold">
                   Welcome to PageFlow Pro
                 </h2>
+
                 <p className="mt-2 text-sm text-slate-500">
                   Manage your landing pages and track their performance.
                 </p>
@@ -287,12 +338,12 @@ export default function Dashboard() {
                 },
                 {
                   title: "Total Visitors",
-                  value: "0",
+                  value: totalVisitors,
                   icon: Eye,
                 },
                 {
                   title: "Total Clicks",
-                  value: "0",
+                  value: totalClicks,
                   icon: MousePointerClick,
                 },
               ].map((stat) => {
@@ -307,17 +358,21 @@ export default function Dashboard() {
                       <p className="text-sm text-slate-500">
                         {stat.title}
                       </p>
+
                       <div className="rounded-xl bg-blue-50 p-2 text-blue-600">
                         <Icon size={19} />
                       </div>
                     </div>
+
                     <h3 className="text-2xl font-extrabold">
-                      {stat.value}
+                      {stat.value.toLocaleString()}
                     </h3>
+
                     <p className="mt-2 text-xs text-slate-400">
-                      {stat.title === "Total Visitors" ||
-                      stat.title === "Total Clicks"
-                        ? "Analytics coming soon"
+                      {stat.title === "Total Visitors"
+                        ? "Recorded page views"
+                        : stat.title === "Total Clicks"
+                        ? "Recorded click events"
                         : "Your Supabase workspace pages"}
                     </p>
                   </div>
@@ -329,29 +384,35 @@ export default function Dashboard() {
               <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-2">
                 <div className="mb-5 flex items-center justify-between">
                   <div>
-                    <h3 className="font-bold">Traffic Overview</h3>
+                    <h3 className="font-bold">
+                      Traffic Overview
+                    </h3>
                     <p className="mt-1 text-xs text-slate-400">
-                      Visitor analytics will appear here.
+                      Total recorded page views.
                     </p>
                   </div>
+
                   <TrendingUp className="text-blue-600" size={22} />
                 </div>
 
                 <div className="flex h-44 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50">
                   <BarChart3 size={35} className="text-slate-300" />
+
                   <p className="mt-3 text-sm font-semibold text-slate-500">
-                    No analytics data yet
+                    {totalVisitors.toLocaleString()} visitors recorded
                   </p>
+
                   <p className="mt-1 text-xs text-slate-400">
-                    Visitor tracking will be connected later.
+                    Daily traffic chart will be added next.
                   </p>
                 </div>
               </div>
 
               <div className="rounded-2xl border border-slate-200 bg-white p-6">
                 <h3 className="font-bold">Traffic Sources</h3>
+
                 <p className="mt-1 text-xs text-slate-400">
-                  Traffic source reports will appear here.
+                  Sources recorded from visitor referrers.
                 </p>
 
                 <div className="mt-8 space-y-5">
@@ -359,11 +420,15 @@ export default function Dashboard() {
                     (source) => (
                       <div key={source}>
                         <div className="mb-2 flex justify-between text-sm">
-                          <span className="text-slate-600">{source}</span>
+                          <span className="text-slate-600">
+                            {source}
+                          </span>
+
                           <span className="font-semibold text-slate-400">
                             —
                           </span>
                         </div>
+
                         <div className="h-2 rounded-full bg-slate-100" />
                       </div>
                     )
@@ -375,7 +440,10 @@ export default function Dashboard() {
             <div className="rounded-2xl border border-slate-200 bg-white">
               <div className="flex flex-col justify-between gap-4 border-b border-slate-100 p-5 sm:flex-row sm:items-center">
                 <div>
-                  <h3 className="font-bold">Your Landing Pages</h3>
+                  <h3 className="font-bold">
+                    Your Landing Pages
+                  </h3>
+
                   <p className="mt-1 text-xs text-slate-400">
                     Manage your Supabase saved landing pages.
                   </p>
@@ -386,9 +454,12 @@ export default function Dashboard() {
                     size={17}
                     className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
                   />
+
                   <input
                     value={search}
-                    onChange={(event) => setSearch(event.target.value)}
+                    onChange={(event) =>
+                      setSearch(event.target.value)
+                    }
                     placeholder="Search pages..."
                     className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-blue-500 sm:w-64"
                   />
@@ -414,7 +485,10 @@ export default function Dashboard() {
                         className="border-t border-slate-100"
                       >
                         <td className="px-5 py-4">
-                          <p className="font-bold">{page.name}</p>
+                          <p className="font-bold">
+                            {page.name}
+                          </p>
+
                           <p className="mt-1 text-xs text-slate-400">
                             /{page.slug}
                           </p>
@@ -434,7 +508,9 @@ export default function Dashboard() {
                           </span>
                         </td>
 
-                        <td className="px-5 py-4 font-semibold">—</td>
+                        <td className="px-5 py-4 font-semibold">
+                          {(visitorCounts[page.id] || 0).toLocaleString()}
+                        </td>
 
                         <td className="px-5 py-4 text-slate-500">
                           {formatDate(page.updated_at)}
