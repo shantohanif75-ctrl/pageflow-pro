@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import PageTracker from "./tracker";
 
 type Props = {
   params: {
@@ -10,7 +11,7 @@ type Props = {
 export default async function PublishedPage({ params }: Props) {
   const { data: page, error } = await supabase
     .from("landing_pages")
-    .select("name, code, slug, status")
+    .select("id, name, code, slug, status")
     .eq("slug", params.slug)
     .eq("status", "published")
     .maybeSingle();
@@ -21,6 +22,8 @@ export default async function PublishedPage({ params }: Props) {
 
   return (
     <main className="min-h-screen bg-white">
+      <PageTracker pageId={page.id} />
+
       <iframe
         title={page.name}
         srcDoc={page.code}
