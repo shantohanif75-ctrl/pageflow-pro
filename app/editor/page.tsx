@@ -11,11 +11,14 @@ import {
   Smartphone,
   Tablet,
   CheckCircle,
+  Globe,
+  Copy,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import {
   getDatabasePage,
   saveDatabasePage,
+  publishDatabasePage,
 } from "@/lib/database";
 
 const DEFAULT_CODE = `<!DOCTYPE html>
@@ -55,11 +58,19 @@ export default function EditorPage() {
   const [code, setCode] = useState(DEFAULT_CODE);
   const [pageName, setPageName] = useState("My Landing Page");
   const [pageId, setPageId] = useState("");
+  const [pageSlug, setPageSlug] = useState("");
   const [device, setDevice] = useState("desktop");
   const [saved, setSaved] = useState(false);
+  const [published, setPublished] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [message, setMessage] = useState("");
+
+  const publicUrl =
+    typeof window !== "undefined" && pageSlug
+      ? `${window.location.origin}/p/${pageSlug}`
+      : "";
 
   useEffect(() => {
     let active = true;
@@ -91,9 +102,11 @@ export default function EditorPage() {
           if (!active) return;
 
           setPageId(page.id);
+          setPageSlug(page.slug);
           setPageName(page.name);
           setCode(page.code);
           setSaved(true);
+          setPublished(page.status === "published");
         }
       } catch (error) {
         if (active) {
@@ -127,11 +140,12 @@ export default function EditorPage() {
   function updateCode(value: string) {
     setCode(value);
     setSaved(false);
+    setPublished(false);
     setMessage("");
   }
 
   async function saveDraft() {
-    if (saving) return;
+    if (saving || publishing) return;
 
     setSaving(true);
     setMessage("");
@@ -157,8 +171,10 @@ export default function EditorPage() {
       });
 
       setPageId(page.id);
+      setPageSlug(page.slug);
       setPageName(page.name);
       setSaved(true);
+      setPublished(page.status === "published");
       setMessage("Your landing page was saved successfully.");
 
       window.history.replaceState(
@@ -175,6 +191,71 @@ export default function EditorPage() {
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handlePublish() {
+    if (saving || publishing) return;
+
+    setPublishing(true);
+    setMessage("");
+
+    try {
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+
+      if (sessionError) throw sessionError;
+
+      if (!session) {
+        router.replace("/login");
+        return;
+      }
+
+      const page = await saveDatabasePage({
+        id: pageId || undefined,
+        userId: session.user.id,
+        name: pageName,
+        code,
+      });
+
+      const publishedPage = await publishDatabasePage(
+        page.id,
+        session.user.id
+      );
+
+      setPageId(publishedPage.id);
+      setPageSlug(publishedPage.slug);
+      setPageName(publishedPage.name);
+      setSaved(true);
+      setPublished(true);
+      setMessage("Your landing page is now published!");
+
+      window.history.replaceState(
+        {},
+        "",
+        `/editor?id=${encodeURIComponent(publishedPage.id)}`
+      );
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not publish page. Please try again."
+      );
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  async function copyPublicUrl() {
+    if (!publicUrl) return;
+
+    try {
+      await navigator.clipboard.writeText(publicUrl);
+      setMessage("Public URL copied!");
+    } catch {
+      setMessage("Could not copy URL. Please copy it manually.");
     }
   }
 
@@ -206,14 +287,25 @@ export default function EditorPage() {
           </div>
         </div>
 
-        <button
-          onClick={saveDraft}
-          disabled={saving || !loaded}
-          className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
-        >
-          {saved ? <CheckCircle size={16} /> : <Save size={16} />}
-          {saving ? "Saving..." : saved ? "Saved" : "Save Draft"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={saveDraft}
+            disabled={saving || publishing || !loaded}
+            className="flex items-center gap-2 rounded-lg bg-slate-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+          >
+            {saved ? <CheckCircle size={16} /> : <Save size={16} />}
+            {saving ? "Saving..." : "Save Draft"}
+          </button>
+
+          <button
+            onClick={handlePublish}
+            disabled={saving || publishing || !loaded}
+            className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+          >
+            <Globe size={16} />
+            {publishing ? "Publishing..." : published ? "Update Publish" : "Publish Page"}
+          </button>
+        </div>
       </header>
 
       <div className="border-b bg-white px-4 py-4">
@@ -227,15 +319,39 @@ export default function EditorPage() {
           onChange={(event) => {
             setPageName(event.target.value);
             setSaved(false);
+            setPublished(false);
             setMessage("");
           }}
           placeholder="Enter landing page name"
           className="w-full max-w-xl rounded-lg border border-slate-300 px-3 py-3 text-sm outline-none focus:border-blue-500"
         />
 
-        <p className="mt-2 text-xs text-slate-400">
-          Give your landing page a name before saving.
-        </p>
+        {published && publicUrl && (
+          <div className="mt-4 max-w-xl rounded-xl border border-green-200 bg-green-50 p-4">
+            <p className="mb-2 text-sm font-bold text-green-700">
+              Your page is published!
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={publicUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-w-0 flex-1 break-all text-sm text-blue-700 underline"
+              >
+                {publicUrl}
+              </a>
+
+              <button
+                onClick={copyPublicUrl}
+                className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-xs font-bold text-green-700"
+              >
+                <Copy size={15} />
+                Copy URL
+              </button>
+            </div>
+          </div>
+        )}
 
         {message && (
           <p className="mt-3 text-sm text-blue-600">
