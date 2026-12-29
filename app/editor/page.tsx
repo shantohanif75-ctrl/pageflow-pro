@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   Code2,
@@ -9,10 +9,12 @@ import {
   Monitor,
   Smartphone,
   Tablet,
+  CheckCircle,
 } from "lucide-react";
 
-export default function EditorPage() {
-  const [code, setCode] = useState(`<!DOCTYPE html>
+const STORAGE_KEY = "pageflow-pro-draft";
+
+const DEFAULT_CODE = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -25,11 +27,7 @@ export default function EditorPage() {
       padding: 50px 20px;
       background: #f8fafc;
     }
-
-    h1 {
-      color: #2563eb;
-    }
-
+    h1 { color: #2563eb; }
     button {
       padding: 12px 24px;
       background: #2563eb;
@@ -45,9 +43,37 @@ export default function EditorPage() {
   <p>Your landing page starts here.</p>
   <button>Get Started</button>
 </body>
-</html>`);
+</html>`;
 
+export default function EditorPage() {
+  const [code, setCode] = useState(DEFAULT_CODE);
   const [device, setDevice] = useState("desktop");
+  const [saved, setSaved] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    try {
+      const draft = localStorage.getItem(STORAGE_KEY);
+      if (draft !== null) setCode(draft);
+    } catch {
+      // Storage may be unavailable.
+    }
+    setLoaded(true);
+  }, []);
+
+  function saveDraft() {
+    try {
+      localStorage.setItem(STORAGE_KEY, code);
+      setSaved(true);
+    } catch {
+      alert("Could not save draft. Please check browser storage.");
+    }
+  }
+
+  function updateCode(value: string) {
+    setCode(value);
+    setSaved(false);
+  }
 
   return (
     <main className="min-h-screen bg-slate-100">
@@ -62,9 +88,13 @@ export default function EditorPage() {
           </div>
         </div>
 
-        <button className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white">
-          <Save size={16} />
-          Save Draft
+        <button
+          onClick={saveDraft}
+          disabled={!loaded}
+          className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+        >
+          {saved ? <CheckCircle size={16} /> : <Save size={16} />}
+          {saved ? "Saved" : "Save Draft"}
         </button>
       </header>
 
@@ -76,14 +106,15 @@ export default function EditorPage() {
               HTML / CSS / JavaScript
             </div>
             <span className="text-xs text-slate-400">
-              Single Code Editor
+              {saved ? "Draft saved" : "Unsaved changes"}
             </span>
           </div>
 
           <textarea
             value={code}
-            onChange={(event) => setCode(event.target.value)}
+            onChange={(event) => updateCode(event.target.value)}
             spellCheck={false}
+            aria-label="Landing page source code"
             className="min-h-[450px] flex-1 resize-none bg-slate-950 p-5 font-mono text-sm leading-6 text-green-300 outline-none"
           />
         </section>
@@ -102,11 +133,11 @@ export default function EditorPage() {
                 { name: "mobile", icon: Smartphone },
               ].map((item) => {
                 const Icon = item.icon;
-
                 return (
                   <button
                     key={item.name}
                     onClick={() => setDevice(item.name)}
+                    aria-label={`${item.name} preview`}
                     className={`rounded-lg p-2 ${
                       device === item.name
                         ? "bg-blue-50 text-blue-600"
