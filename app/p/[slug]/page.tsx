@@ -22,13 +22,10 @@ export default async function PublishedPage({ params }: Props) {
 
   return (
     <main className="min-h-screen bg-white">
-      <PageTracker pageId={page.id} />
-
-      <iframe
-        title={page.name}
-        srcDoc={page.code}
-        sandbox="allow-scripts"
-        className="h-screen w-full border-0"
+      <PageTracker
+        pageId={page.id}
+        pageName={page.name}
+        pageCode={page.code}
       />
     </main>
   );
