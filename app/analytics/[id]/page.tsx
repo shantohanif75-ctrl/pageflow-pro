@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import CampaignReport from "./campaign-report";
 import {
   ArrowLeft,
   Eye,
@@ -26,6 +27,11 @@ type EventRow = {
   device: string | null;
   country: string | null;
   created_at: string;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  utm_id: string | null;
+  utm_content: string | null;
+  utm_term: string | null;
 };
 
 type PageRow = {
@@ -168,7 +174,7 @@ export default function LandingPageAnalytics() {
         const { data, error: eventError } = await supabase
           .from("analytics_events")
           .select(
-            "page_id, event_type, source, device, country, created_at"
+            "page_id, event_type, source, device, country, created_at, utm_medium, utm_campaign, utm_id, utm_content, utm_term"
           )
           .eq("page_id", id)
           .order("created_at", { ascending: true })
@@ -413,7 +419,6 @@ export default function LandingPageAnalytics() {
   return (
     <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
       <div className="mx-auto max-w-6xl">
-
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/"
@@ -621,10 +626,24 @@ export default function LandingPageAnalytics() {
               </div>
             </section>
 
+            <CampaignReport events={filteredEvents} />
+
             <section className="mb-7 grid gap-5 lg:grid-cols-2">
-              <Breakdown title="Traffic Sources" items={sources} total={views.length} />
-              <Breakdown title="Visitor Countries" items={countries} total={views.length} />
-              <Breakdown title="Devices" items={devices} total={views.length} />
+              <Breakdown
+                title="Traffic Sources"
+                items={sources}
+                total={views.length}
+              />
+              <Breakdown
+                title="Visitor Countries"
+                items={countries}
+                total={views.length}
+              />
+              <Breakdown
+                title="Devices"
+                items={devices}
+                total={views.length}
+              />
 
               <section className="rounded-2xl border bg-white p-5 shadow-sm">
                 <h2 className="mb-4 text-lg font-bold">Traffic Summary</h2>
@@ -667,9 +686,9 @@ export default function LandingPageAnalytics() {
           <p className="mt-3 leading-6">
             Page Views are recorded visits, not verified unique visitors.
             Traffic source and country depend on available browser and
-            hosting information. Correct UTM campaign links help identify
-            paid traffic. This report does not currently show advertiser-side
-            ad impressions or advertising spend.
+            hosting information. Campaign reports require the correct
+            advertising URL parameters. This report does not show
+            advertiser-side impressions or advertising spend.
           </p>
         </details>
 
@@ -736,7 +755,6 @@ export default function LandingPageAnalytics() {
             </div>
           </div>
         )}
-
       </div>
     </main>
   );
