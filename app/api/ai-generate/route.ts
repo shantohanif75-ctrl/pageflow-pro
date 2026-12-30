@@ -19,10 +19,19 @@ export async function POST(request: NextRequest) {
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+    const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 
     if (!supabaseUrl || !supabaseKey) {
       return NextResponse.json(
         { error: "Supabase configuration is missing." },
+        { status: 500 }
+      );
+    }
+
+    if (!accountId || !apiToken) {
+      return NextResponse.json(
+        { error: "Cloudflare AI configuration is missing." },
         { status: 500 }
       );
     }
@@ -55,7 +64,9 @@ export async function POST(request: NextRequest) {
 
     const offerUrl = String(body.offerUrl || "").trim();
     const offerDetails = String(body.offerDetails || "").trim();
-    const pageStyle = String(body.pageStyle || "Modern and professional").trim();
+    const pageStyle = String(
+      body.pageStyle || "Modern and professional"
+    ).trim();
 
     if (!offerUrl || !offerDetails) {
       return NextResponse.json(
@@ -82,7 +93,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Reserve one daily generation credit.
+    if (offerDetails.length > 12000) {
+      return NextResponse.json(
+        { error: "Offer details are too long. Please shorten them." },
+        { status: 400 }
+      );
+    }
+
+    // Reserve one generation only after configuration and input checks.
     const { data: quota, error: quotaError } =
       await supabase.rpc("reserve_ai_generation");
 
@@ -103,48 +121,39 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-    const apiToken = process.env.CLOUDFLARE_API_TOKEN;
-
-    if (!accountId || !apiToken) {
-      return NextResponse.json(
-        {
-          error: "Cloudflare AI configuration is missing.",
-          usage: quota,
-        },
-        { status: 500 }
-      );
-    }
-
     const endpoint =
-      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${MODEL}`;
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1/chat/completions`;
 
     const systemPrompt = `
-You are an expert direct-response landing page designer.
+You are an expert landing page designer and frontend developer.
 
-Create a complete, professional, responsive landing page using HTML,
-CSS and vanilla JavaScript.
+Create a complete, attractive, professional landing page using
+HTML, CSS and vanilla JavaScript.
 
-Requirements:
+STRICT REQUIREMENTS:
 - Return ONLY complete HTML code.
+- Start with <!DOCTYPE html>.
 - Include all CSS inside a style tag.
-- Do not use React, Next.js or external build tools.
-- Design mobile-first and responsive.
-- Use attractive colors, typography, spacing and clear sections.
-- Include a strong headline, offer explanation, benefits and CTA.
-- The main CTA must link to the exact offer URL supplied by the user.
-- Make the CTA visible and easy to tap on mobile.
-- Do not invent guarantees, prizes, discounts, deadlines or claims.
-- Use only information supplied in the offer details.
-- Do not include fake testimonials or fake reviews.
-- Do not claim that a visitor has won anything.
-- Make the design suitable for legitimate advertising.
-- Escape special characters correctly.
-- Return a complete HTML document starting with <!DOCTYPE html>.
+- Do not use React, Next.js or build tools.
+- Make the page mobile-first and fully responsive.
+- Use premium visual design matching the requested style.
+- Include a strong headline, offer explanation, benefits,
+  eligibility information and a clear CTA.
+- The main CTA must use the exact offer URL supplied by the user.
+- Make the CTA easy to see and tap on mobile.
+- Clearly explain what the visitor must do to qualify.
+- Never imply that a prize or reward is guaranteed.
+- Never invent deadlines, discounts, prizes or claims.
+- Never create fake testimonials or fake reviews.
+- Never claim that a visitor has already won.
+- Preserve important eligibility rules and disclaimers.
+- Do not add misleading urgency or pressure tactics.
+- Use semantic HTML and accessible buttons.
+- Return the complete document, not an explanation.
 `;
 
     const userPrompt = `
-Create a landing page.
+Create a complete landing page using these details.
 
 OFFER DETAILS:
 ${offerDetails}
@@ -154,6 +163,8 @@ ${offerUrl}
 
 DESIGN STYLE:
 ${pageStyle}
+
+Return only the complete HTML document.
 `;
 
     const aiResponse = await fetch(endpoint, {
@@ -163,6 +174,7 @@ ${pageStyle}
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
+        model: MODEL,
         messages: [
           {
             role: "system",
@@ -174,35 +186,64 @@ ${pageStyle}
           },
         ],
         max_tokens: 6000,
+        stream: false,
       }),
       signal: AbortSignal.timeout(120000),
     });
 
     const aiData = await aiResponse.json();
 
-    if (!aiResponse.ok || !aiData.success) {
+    if (!aiResponse.ok) {
       console.error("Cloudflare AI error:", aiData);
 
       return NextResponse.json(
         {
-          error: "AI generation failed. Please try again later.",
+          error: "Cloudflare AI request failed. Please try again later.",
           usage: quota,
         },
         { status: 502 }
       );
     }
 
-    let html = aiData.result?.response || "";
+    // Gemma 4 returns content in choices[0].message.content.
+    const rawContent =
+      aiData.choices?.[0]?.message?.content ||
+      aiData.result?.choices?.[0]?.message?.content ||
+      aiData.result?.response ||
+      "";
 
-    html = String(html)
+    let html = String(rawContent).trim();
+
+    // Remove Markdown code fences if the model adds them.
+    html = html
       .replace(/^```(?:html)?\s*/i, "")
-      .replace(/\s*```$/, "")
+      .replace(/\s*```$/i, "")
       .trim();
 
-    if (!html.toLowerCase().includes("<html")) {
+    const htmlStart = html.toLowerCase().indexOf("<!doctype html");
+    const documentStart = html.toLowerCase().indexOf("<html");
+
+    if (htmlStart > 0) {
+      html = html.slice(htmlStart);
+    } else if (documentStart > 0) {
+      html = html.slice(documentStart);
+    }
+
+    const validHtml =
+      /<!doctype\s+html/i.test(html) &&
+      /<html[\s>]/i.test(html) &&
+      /<\/html>/i.test(html);
+
+    if (!validHtml) {
+      console.error(
+        "Invalid AI HTML response:",
+        String(rawContent).slice(0, 1500)
+      );
+
       return NextResponse.json(
         {
-          error: "AI returned an invalid landing page. Please try again.",
+          error:
+            "AI did not return complete HTML. Please try again with shorter offer details.",
           usage: quota,
         },
         { status: 502 }
