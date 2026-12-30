@@ -11,8 +11,13 @@ const supabase =
     ? createClient(supabaseUrl, supabaseKey)
     : null;
 
-// Public tracking API: conversion is intentionally excluded.
 const allowedEvents = ["page_view", "click"];
+
+function safeText(value: unknown, maxLength: number) {
+  return typeof value === "string"
+    ? value.trim().slice(0, maxLength) || null
+    : null;
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -32,19 +37,19 @@ export async function POST(request: NextRequest) {
       typeof body.eventType === "string" ? body.eventType : "";
 
     const source =
-      typeof body.source === "string"
-        ? body.source.slice(0, 100)
-        : "Direct";
+      safeText(body.source, 100) || "Direct";
 
     const device =
-      typeof body.device === "string"
-        ? body.device.slice(0, 30)
-        : "Unknown";
+      safeText(body.device, 30) || "Unknown";
 
     const referrer =
-      typeof body.referrer === "string"
-        ? body.referrer.slice(0, 1000)
-        : null;
+      safeText(body.referrer, 1000);
+
+    const utmMedium = safeText(body.utm_medium, 100);
+    const utmCampaign = safeText(body.utm_campaign, 200);
+    const utmId = safeText(body.utm_id, 100);
+    const utmContent = safeText(body.utm_content, 200);
+    const utmTerm = safeText(body.utm_term, 200);
 
     if (!pageId || !allowedEvents.includes(eventType)) {
       return NextResponse.json(
@@ -81,6 +86,11 @@ export async function POST(request: NextRequest) {
         device,
         country,
         referrer,
+        utm_medium: utmMedium,
+        utm_campaign: utmCampaign,
+        utm_id: utmId,
+        utm_content: utmContent,
+        utm_term: utmTerm,
       });
 
     if (insertError) {
