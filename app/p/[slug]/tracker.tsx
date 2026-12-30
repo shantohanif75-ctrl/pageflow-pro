@@ -8,6 +8,33 @@ type Props = {
   pageCode: string;
 };
 
+function detectDevice() {
+  const ua = navigator.userAgent;
+  const platform = navigator.platform || "";
+
+  const isIPad =
+    /iPad/i.test(ua) ||
+    (platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+  if (isIPad) return "iPad";
+
+  if (/iPhone|iPod/i.test(ua)) return "iPhone";
+
+  if (/Android/i.test(ua)) {
+    return /Mobile/i.test(ua) ? "Android Phone" : "Android Tablet";
+  }
+
+  if (/Windows/i.test(ua)) return "Windows PC";
+
+  if (/Macintosh|Mac OS X/i.test(ua)) return "Mac";
+
+  if (/CrOS/i.test(ua)) return "ChromeOS";
+
+  if (/Linux/i.test(ua)) return "Linux PC";
+
+  return "Other";
+}
+
 export default function PageTracker({
   pageId,
   pageName,
@@ -66,18 +93,9 @@ export default function PageTracker({
         source = "Instagram";
       }
 
-      const userAgent = navigator.userAgent;
-      let device = "Desktop";
-
-      if (/ipad|tablet/i.test(userAgent)) {
-        device = "Tablet";
-      } else if (/mobile|android|iphone/i.test(userAgent)) {
-        device = "Mobile";
-      }
-
       return {
         source,
-        device,
+        device: detectDevice(),
         referrer: referrer || null,
         utm_medium: utmMedium.slice(0, 100),
         utm_campaign: utmCampaign.slice(0, 200),
