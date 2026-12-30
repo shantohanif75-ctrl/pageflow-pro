@@ -19,26 +19,51 @@ export default function PageTracker({
   useEffect(() => {
     function getTrackingData() {
       const params = new URLSearchParams(window.location.search);
-      const utmSource = params.get("utm_source");
       const referrer = document.referrer;
+
+      const utmSource = params.get("utm_source") || "";
+      const utmMedium = params.get("utm_medium") || "";
+      const utmCampaign = params.get("utm_campaign") || "";
+      const utmId = params.get("utm_id") || "";
+      const utmContent = params.get("utm_content") || "";
+      const utmTerm = params.get("utm_term") || "";
 
       let source = "Direct";
 
-      if (utmSource?.trim()) {
-        source = utmSource.trim().slice(0, 100);
+      if (utmSource) {
+        const normalized = utmSource.toLowerCase();
+
+        if (["fb", "facebook"].includes(normalized)) {
+          source = "Facebook";
+        } else if (["ig", "instagram"].includes(normalized)) {
+          source = "Instagram";
+        } else {
+          source = utmSource.slice(0, 100);
+        }
       } else if (referrer) {
         try {
-          const hostname = new URL(referrer).hostname.replace(/^www\./, "");
+          const hostname = new URL(referrer).hostname.toLowerCase();
 
-          if (hostname.includes("facebook")) source = "Facebook";
-          else if (hostname.includes("instagram")) source = "Instagram";
-          else if (hostname.includes("google")) source = "Google";
-          else if (hostname.includes("tiktok")) source = "TikTok";
-          else if (hostname.includes("youtube")) source = "YouTube";
-          else source = hostname || "Referral";
+          if (hostname.includes("facebook") || hostname === "fb.com") {
+            source = "Facebook";
+          } else if (hostname.includes("instagram")) {
+            source = "Instagram";
+          } else if (hostname.includes("google")) {
+            source = "Google";
+          } else if (hostname.includes("tiktok")) {
+            source = "TikTok";
+          } else if (hostname.includes("youtube")) {
+            source = "YouTube";
+          } else {
+            source = hostname.replace(/^www\./, "") || "Referral";
+          }
         } catch {
           source = "Referral";
         }
+      } else if (params.has("fbclid")) {
+        source = "Facebook";
+      } else if (params.has("igshid")) {
+        source = "Instagram";
       }
 
       const userAgent = navigator.userAgent;
@@ -54,6 +79,11 @@ export default function PageTracker({
         source,
         device,
         referrer: referrer || null,
+        utm_medium: utmMedium.slice(0, 100),
+        utm_campaign: utmCampaign.slice(0, 200),
+        utm_id: utmId.slice(0, 100),
+        utm_content: utmContent.slice(0, 200),
+        utm_term: utmTerm.slice(0, 200),
       };
     }
 
