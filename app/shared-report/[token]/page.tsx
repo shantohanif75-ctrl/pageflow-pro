@@ -136,6 +136,13 @@ export default function SharedReportPage() {
     .filter((item) => item.name.toLowerCase().includes("instagram"))
     .reduce((sum, item) => sum + item.count, 0);
 
+  // Count all known phone categories as mobile visits.
+  const mobileVisits = (report?.devices || [])
+    .filter((item) =>
+      ["Mobile", "iPhone", "Android Phone"].includes(item.name)
+    )
+    .reduce((sum, item) => sum + item.count, 0);
+
   if (loading) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-50">
@@ -253,10 +260,7 @@ export default function SharedReportPage() {
             <Smartphone className="mb-3 text-orange-600" size={24} />
             <p className="text-sm text-slate-500">Mobile Visits</p>
             <p className="mt-1 text-3xl font-extrabold">
-              {report.devices
-                .filter((item) => item.name === "Mobile")
-                .reduce((sum, item) => sum + item.count, 0)
-                .toLocaleString()}
+              {mobileVisits.toLocaleString()}
             </p>
           </div>
         </section>
