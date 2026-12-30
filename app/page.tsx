@@ -18,10 +18,8 @@ import {
   Code2,
   Pencil,
   LogOut,
-  Smartphone,
-  Monitor,
-  Tablet,
   RefreshCw,
+  Sparkles,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import {
@@ -48,7 +46,6 @@ function getDateKey(date: Date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
-
   return `${year}-${month}-${day}`;
 }
 
@@ -213,6 +210,7 @@ export default function Dashboard() {
   }
 
   const today = new Date();
+
   const dailyData = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(today);
     date.setDate(today.getDate() - (6 - index));
@@ -336,24 +334,24 @@ export default function Dashboard() {
                   </td>
 
                   <td className="px-5 py-4">
-  <div className="flex flex-wrap items-center gap-2">
-    <Link
-      href={`/analytics/${encodeURIComponent(page.id)}`}
-      className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-blue-600 hover:bg-blue-100"
-    >
-      <BarChart3 size={16} />
-      Analytics
-    </Link>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/analytics/${encodeURIComponent(page.id)}`}
+                        className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-blue-600 hover:bg-blue-100"
+                      >
+                        <BarChart3 size={16} />
+                        Analytics
+                      </Link>
 
-    <Link
-      href={`/editor?id=${encodeURIComponent(page.id)}`}
-      className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-100"
-    >
-      <Pencil size={16} />
-      Edit
-    </Link>
-  </div>
-</td>
+                      <Link
+                        href={`/editor?id=${encodeURIComponent(page.id)}`}
+                        className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-100"
+                      >
+                        <Pencil size={16} />
+                        Edit
+                      </Link>
+                    </div>
+                  </td>
                 </tr>
               ))}
 
@@ -535,6 +533,15 @@ export default function Dashboard() {
               );
             })}
           </nav>
+
+          <Link
+            href="/ai-studio"
+            onClick={() => setMobileMenu(false)}
+            className="mt-3 flex w-full items-center gap-3 rounded-xl bg-purple-50 px-4 py-3 text-sm font-bold text-purple-700 hover:bg-purple-100"
+          >
+            <Sparkles size={19} />
+            AI Studio
+          </Link>
 
           <div className="mt-8 rounded-2xl bg-blue-50 p-4">
             <Code2 className="mb-3 text-blue-600" size={23} />
