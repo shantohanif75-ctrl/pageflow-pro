@@ -5,10 +5,55 @@ export const runtime = "nodejs";
 
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
+function extractText(content: any): string {
+  if (typeof content === "string") return content;
+
+  if (Array.isArray(content)) {
+    return content
+      .filter((part) => part && part.type === "text")
+      .map((part) => String(part.text || ""))
+      .join("\n");
+  }
+
+  return "";
+}
+
+function normalizeHtml(raw: string): string {
+  let html = raw.trim();
+
+  html = html
+    .replace(/```html/gi, "")
+    .replace(/```/g, "")
+    .trim();
+
+  const lower = html.toLowerCase();
+  const doctypeIndex = lower.indexOf("<!doctype html");
+  const htmlIndex = lower.indexOf("<html");
+
+  if (doctypeIndex >= 0) {
+    html = html.slice(doctypeIndex);
+  } else if (htmlIndex >= 0) {
+    html = "<!DOCTYPE html>\n" + html.slice(htmlIndex);
+  } else {
+    return "";
+  }
+
+  if (!/<\/html\s*>/i.test(html)) {
+    html += "\n</body>\n</html>";
+  }
+
+  if (!/<\/body\s*>/i.test(html)) {
+    html = html.replace(/<\/html\s*>/i, "</body>\n</html>");
+  }
+
+  return html.trim();
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const authHeader = request.headers.get("authorization");
-    const accessToken = authHeader?.replace(/^Bearer\s+/i, "");
+    const accessToken = request.headers
+      .get("authorization")
+      ?.replace(/^Bearer\s+/i, "");
 
     if (!accessToken) {
       return NextResponse.json(
@@ -95,12 +140,11 @@ export async function POST(request: NextRequest) {
 
     if (offerDetails.length > 12000) {
       return NextResponse.json(
-        { error: "Offer details are too long. Please shorten them." },
+        { error: "Offer details are too long." },
         { status: 400 }
       );
     }
 
-    // Reserve one generation only after configuration and input checks.
     const { data: quota, error: quotaError } =
       await supabase.rpc("reserve_ai_generation");
 
@@ -125,46 +169,52 @@ export async function POST(request: NextRequest) {
       `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1/chat/completions`;
 
     const systemPrompt = `
-You are an expert landing page designer and frontend developer.
+You are a professional HTML landing page developer.
 
-Create a complete, attractive, professional landing page using
-HTML, CSS and vanilla JavaScript.
+Your task is to generate a complete HTML landing page.
 
-STRICT REQUIREMENTS:
-- Return ONLY complete HTML code.
-- Start with <!DOCTYPE html>.
+MANDATORY OUTPUT:
+- Output only raw HTML source code.
+- The first line must be <!DOCTYPE html>.
+- Include html, head, title, meta viewport and body tags.
 - Include all CSS inside a style tag.
-- Do not use React, Next.js or build tools.
-- Make the page mobile-first and fully responsive.
-- Use premium visual design matching the requested style.
-- Include a strong headline, offer explanation, benefits,
-  eligibility information and a clear CTA.
-- The main CTA must use the exact offer URL supplied by the user.
-- Make the CTA easy to see and tap on mobile.
-- Clearly explain what the visitor must do to qualify.
-- Never imply that a prize or reward is guaranteed.
-- Never invent deadlines, discounts, prizes or claims.
-- Never create fake testimonials or fake reviews.
-- Never claim that a visitor has already won.
-- Preserve important eligibility rules and disclaimers.
-- Do not add misleading urgency or pressure tactics.
-- Use semantic HTML and accessible buttons.
-- Return the complete document, not an explanation.
+- Use vanilla JavaScript only if needed.
+- Do not use Markdown code fences.
+- Do not explain your answer.
+- Do not write any text before or after the HTML.
+
+DESIGN:
+- Mobile-first responsive layout.
+- Premium gold and black visual style when requested.
+- Attractive typography and clear spacing.
+- Strong headline and readable offer information.
+- Clear CTA button with the exact supplied destination URL.
+- Include eligibility and important offer terms.
+- Clearly explain the steps required to participate.
+
+ACCURACY:
+- Never promise a guaranteed prize or reward.
+- Never invent deadlines, testimonials or reviews.
+- Never claim the visitor has won.
+- Do not add false urgency or misleading claims.
+- Preserve all supplied eligibility rules and disclaimers.
+
+Return a complete HTML document.
 `;
 
     const userPrompt = `
-Create a complete landing page using these details.
+Build the landing page using the following information.
 
 OFFER DETAILS:
 ${offerDetails}
 
-EXACT CTA DESTINATION:
+EXACT CTA URL:
 ${offerUrl}
 
 DESIGN STYLE:
 ${pageStyle}
 
-Return only the complete HTML document.
+Generate the complete HTML now.
 `;
 
     const aiResponse = await fetch(endpoint, {
@@ -176,17 +226,16 @@ Return only the complete HTML document.
       body: JSON.stringify({
         model: MODEL,
         messages: [
-          {
-            role: "system",
-            content: systemPrompt,
-          },
-          {
-            role: "user",
-            content: userPrompt,
-          },
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
         ],
-        max_tokens: 6000,
+        max_completion_tokens: 6000,
         stream: false,
+        response_format: { type: "text" },
+        chat_template_kwargs: {
+          enable_thinking: false,
+        },
+        temperature: 0.3,
       }),
       signal: AbortSignal.timeout(120000),
     });
@@ -205,45 +254,24 @@ Return only the complete HTML document.
       );
     }
 
-    // Gemma 4 returns content in choices[0].message.content.
-    const rawContent =
-      aiData.choices?.[0]?.message?.content ||
-      aiData.result?.choices?.[0]?.message?.content ||
-      aiData.result?.response ||
-      "";
+    const message = aiData.choices?.[0]?.message;
 
-    let html = String(rawContent).trim();
+    const rawContent = extractText(message?.content);
 
-    // Remove Markdown code fences if the model adds them.
-    html = html
-      .replace(/^```(?:html)?\s*/i, "")
-      .replace(/\s*```$/i, "")
-      .trim();
+    const html = normalizeHtml(rawContent);
 
-    const htmlStart = html.toLowerCase().indexOf("<!doctype html");
-    const documentStart = html.toLowerCase().indexOf("<html");
-
-    if (htmlStart > 0) {
-      html = html.slice(htmlStart);
-    } else if (documentStart > 0) {
-      html = html.slice(documentStart);
-    }
-
-    const validHtml =
-      /<!doctype\s+html/i.test(html) &&
-      /<html[\s>]/i.test(html) &&
-      /<\/html>/i.test(html);
-
-    if (!validHtml) {
-      console.error(
-        "Invalid AI HTML response:",
-        String(rawContent).slice(0, 1500)
-      );
+    if (!html || !/<html[\s>]/i.test(html)) {
+      console.error("AI response diagnostics:", {
+        contentType: typeof message?.content,
+        finishReason: aiData.choices?.[0]?.finish_reason,
+        contentLength: rawContent.length,
+        preview: rawContent.slice(0, 500),
+      });
 
       return NextResponse.json(
         {
           error:
-            "AI did not return complete HTML. Please try again with shorter offer details.",
+            "AI response format was not recognized. Please contact support with this error.",
           usage: quota,
         },
         { status: 502 }
@@ -259,9 +287,7 @@ Return only the complete HTML document.
     console.error("AI generation error:", error);
 
     return NextResponse.json(
-      {
-        error: "Something went wrong. Please try again.",
-      },
+      { error: "Something went wrong. Please try again." },
       { status: 500 }
     );
   }
