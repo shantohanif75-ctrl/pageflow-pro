@@ -43,10 +43,78 @@ function normalizeHtml(raw: string): string {
   }
 
   if (!/<\/body\s*>/i.test(html)) {
-    html = html.replace(/<\/html\s*>/i, "</body>\n</html>");
+    html = html.replace(
+      /<\/html\s*>/i,
+      "</body>\n</html>"
+    );
   }
 
   return html.trim();
+}
+
+/**
+ * Automatically fixes all CTA anchor links.
+ * Every CTA points to the exact advertiser offer URL.
+ * target="_top" opens the offer outside the landing iframe.
+ */
+function enforceOfferCtaLinks(
+  html: string,
+  offerUrl: string
+): string {
+  const escapedUrl = offerUrl
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;");
+
+  return html.replace(
+    /<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi,
+    (full, rawAttributes: string, innerHtml: string) => {
+      const visibleText = innerHtml
+        .replace(/<[^>]*>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      const searchable = (
+        rawAttributes + " " + visibleText
+      ).toLowerCase();
+
+      const isCta =
+        /enter|sweepstakes|get started|claim|join now|apply now|submit|continue|participate|redeem|sign up|signup|win now|start now|claim now|learn more|check eligibility/i.test(
+          searchable
+        );
+
+      if (!isCta) return full;
+
+      let attributes = rawAttributes;
+
+      attributes = attributes.replace(
+        /\bhref\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i,
+        ""
+      );
+
+      attributes = attributes.replace(
+        /\btarget\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i,
+        ""
+      );
+
+      attributes = attributes.replace(
+        /\brel\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i,
+        ""
+      );
+
+      attributes +=
+        ' href="' +
+        escapedUrl +
+        '" target="_top" rel="noopener noreferrer"';
+
+      return (
+        "<a" +
+        attributes +
+        ">" +
+        innerHtml +
+        "</a>"
+      );
+    }
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -62,36 +130,51 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-    const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+    const supabaseUrl =
+      process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+    const supabaseKey =
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    const accountId =
+      process.env.CLOUDFLARE_ACCOUNT_ID;
+
+    const apiToken =
+      process.env.CLOUDFLARE_API_TOKEN;
 
     if (!supabaseUrl || !supabaseKey) {
       return NextResponse.json(
-        { error: "Supabase configuration is missing." },
+        {
+          error: "Supabase configuration is missing.",
+        },
         { status: 500 }
       );
     }
 
     if (!accountId || !apiToken) {
       return NextResponse.json(
-        { error: "Cloudflare AI configuration is missing." },
+        {
+          error: "Cloudflare AI configuration is missing.",
+        },
         { status: 500 }
       );
     }
 
-    const supabase = createClient(supabaseUrl, supabaseKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-      global: {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
+    const supabase = createClient(
+      supabaseUrl,
+      supabaseKey,
+      {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
         },
-      },
-    });
+        global: {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        },
+      }
+    );
 
     const {
       data: { user },
@@ -107,15 +190,24 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
 
-    const offerUrl = String(body.offerUrl || "").trim();
-    const offerDetails = String(body.offerDetails || "").trim();
+    const offerUrl = String(
+      body.offerUrl || ""
+    ).trim();
+
+    const offerDetails = String(
+      body.offerDetails || ""
+    ).trim();
+
     const pageStyle = String(
       body.pageStyle || "Modern and professional"
     ).trim();
 
     if (!offerUrl || !offerDetails) {
       return NextResponse.json(
-        { error: "Offer URL and offer details are required." },
+        {
+          error:
+            "Offer URL and offer details are required.",
+        },
         { status: 400 }
       );
     }
@@ -126,31 +218,46 @@ export async function POST(request: NextRequest) {
       parsedUrl = new URL(offerUrl);
     } catch {
       return NextResponse.json(
-        { error: "Please enter a valid offer URL." },
+        {
+          error: "Please enter a valid offer URL.",
+        },
         { status: 400 }
       );
     }
 
-    if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+    if (
+      !["http:", "https:"].includes(parsedUrl.protocol)
+    ) {
       return NextResponse.json(
-        { error: "Only HTTP and HTTPS URLs are allowed." },
+        {
+          error:
+            "Only HTTP and HTTPS URLs are allowed.",
+        },
         { status: 400 }
       );
     }
 
     if (offerDetails.length > 12000) {
       return NextResponse.json(
-        { error: "Offer details are too long." },
+        {
+          error: "Offer details are too long.",
+        },
         { status: 400 }
       );
     }
 
-    const { data: quota, error: quotaError } =
-      await supabase.rpc("reserve_ai_generation");
+    // Reserve daily AI generation quota.
+    const {
+      data: quota,
+      error: quotaError,
+    } = await supabase.rpc("reserve_ai_generation");
 
     if (quotaError) {
       return NextResponse.json(
-        { error: "Could not check your AI usage limit." },
+        {
+          error:
+            "Could not check your AI usage limit.",
+        },
         { status: 500 }
       );
     }
@@ -158,7 +265,8 @@ export async function POST(request: NextRequest) {
     if (!quota?.allowed) {
       return NextResponse.json(
         {
-          error: "Daily AI generation limit reached.",
+          error:
+            "Daily AI generation limit reached.",
           usage: quota,
         },
         { status: 429 }
@@ -171,45 +279,64 @@ export async function POST(request: NextRequest) {
     const systemPrompt = `
 You are a professional HTML landing page developer.
 
-Your task is to generate a complete HTML landing page.
+Generate a complete, production-ready HTML landing page.
 
 MANDATORY OUTPUT:
 - Output only raw HTML source code.
-- The first line must be <!DOCTYPE html>.
-- Include html, head, title, meta viewport and body tags.
+- First line must be <!DOCTYPE html>.
+- Include html, head, title, meta viewport and body.
 - Include all CSS inside a style tag.
-- Use vanilla JavaScript only if needed.
-- Do not use Markdown code fences.
-- Do not explain your answer.
-- Do not write any text before or after the HTML.
+- Use vanilla JavaScript only when necessary.
+- Never use Markdown code fences.
+- Never explain your answer.
+- Do not write text outside the HTML document.
 
 DESIGN:
-- Mobile-first responsive layout.
-- Premium gold and black visual style when requested.
+- Mobile-first responsive design.
+- Premium professional design.
 - Attractive typography and clear spacing.
 - Strong headline and readable offer information.
-- Clear CTA button with the exact supplied destination URL.
+- Clear and attractive CTA buttons.
 - Include eligibility and important offer terms.
-- Clearly explain the steps required to participate.
+- Explain the participation steps clearly.
+
+CRITICAL CTA LINK RULES:
+- Every CTA must be an HTML anchor element.
+- Style anchor elements to look like attractive buttons.
+- Every CTA must use the exact supplied offer URL.
+- Use target="_top" on every CTA anchor.
+- Never use href="#".
+- Never use placeholder URLs.
+- Never use empty href values.
+- Never use JavaScript-only CTA navigation.
+- Do not use button elements as substitutes for CTA links.
+- All CTA buttons must lead to the supplied offer URL.
 
 ACCURACY:
 - Never promise a guaranteed prize or reward.
-- Never invent deadlines, testimonials or reviews.
+- Never invent deadlines or testimonials.
 - Never claim the visitor has won.
-- Do not add false urgency or misleading claims.
-- Preserve all supplied eligibility rules and disclaimers.
+- Never add false urgency or misleading claims.
+- Preserve all supplied eligibility rules.
+- Clearly explain important terms and conditions.
 
-Return a complete HTML document.
+Return one complete HTML document.
 `;
 
     const userPrompt = `
-Build the landing page using the following information.
+Build a complete landing page using this information.
 
 OFFER DETAILS:
 ${offerDetails}
 
-EXACT CTA URL:
+EXACT OFFER DESTINATION URL:
 ${offerUrl}
+
+IMPORTANT:
+Use this exact URL for every CTA.
+Do not modify the URL.
+Do not shorten it.
+Do not replace it with another link.
 
 DESIGN STYLE:
 ${pageStyle}
@@ -226,12 +353,20 @@ Generate the complete HTML now.
       body: JSON.stringify({
         model: MODEL,
         messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
+          {
+            role: "system",
+            content: systemPrompt,
+          },
+          {
+            role: "user",
+            content: userPrompt,
+          },
         ],
         max_completion_tokens: 6000,
         stream: false,
-        response_format: { type: "text" },
+        response_format: {
+          type: "text",
+        },
         chat_template_kwargs: {
           enable_thinking: false,
         },
@@ -243,30 +378,49 @@ Generate the complete HTML now.
     const aiData = await aiResponse.json();
 
     if (!aiResponse.ok) {
-      console.error("Cloudflare AI error:", aiData);
+      console.error(
+        "Cloudflare AI error:",
+        aiData
+      );
 
       return NextResponse.json(
         {
-          error: "Cloudflare AI request failed. Please try again later.",
+          error:
+            "Cloudflare AI request failed. Please try again later.",
           usage: quota,
         },
         { status: 502 }
       );
     }
 
-    const message = aiData.choices?.[0]?.message;
+    const message =
+      aiData.choices?.[0]?.message;
 
-    const rawContent = extractText(message?.content);
+    const rawContent = extractText(
+      message?.content
+    );
 
-    const html = normalizeHtml(rawContent);
+    // Normalize AI HTML, then enforce the exact offer URL.
+    const normalizedHtml = normalizeHtml(rawContent);
+
+    const html = normalizedHtml
+      ? enforceOfferCtaLinks(
+          normalizedHtml,
+          offerUrl
+        )
+      : "";
 
     if (!html || !/<html[\s>]/i.test(html)) {
-      console.error("AI response diagnostics:", {
-        contentType: typeof message?.content,
-        finishReason: aiData.choices?.[0]?.finish_reason,
-        contentLength: rawContent.length,
-        preview: rawContent.slice(0, 500),
-      });
+      console.error(
+        "AI response diagnostics:",
+        {
+          contentType: typeof message?.content,
+          finishReason:
+            aiData.choices?.[0]?.finish_reason,
+          contentLength: rawContent.length,
+          preview: rawContent.slice(0, 500),
+        }
+      );
 
       return NextResponse.json(
         {
@@ -283,11 +437,18 @@ Generate the complete HTML now.
       html,
       usage: quota,
     });
+
   } catch (error) {
-    console.error("AI generation error:", error);
+    console.error(
+      "AI generation error:",
+      error
+    );
 
     return NextResponse.json(
-      { error: "Something went wrong. Please try again." },
+      {
+        error:
+          "Something went wrong. Please try again.",
+      },
       { status: 500 }
     );
   }
