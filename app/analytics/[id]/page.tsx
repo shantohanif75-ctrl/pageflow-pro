@@ -589,7 +589,11 @@ export default function LandingPageAnalytics() {
                 <Smartphone className="mb-3 text-orange-600" size={24} />
                 <p className="text-sm text-slate-500">Mobile Views</p>
                 <p className="mt-1 text-3xl font-extrabold">
-                  {views.filter((e) => e.device === "Mobile").length}
+                  {views.filter((e) =>
+                    ["Mobile", "iPhone", "Android Phone"].includes(
+                      (e.device || "").trim()
+                    )
+                  ).length}
                 </p>
               </div>
             </section>
