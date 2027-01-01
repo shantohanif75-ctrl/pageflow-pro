@@ -43,20 +43,12 @@ function normalizeHtml(raw: string): string {
   }
 
   if (!/<\/body\s*>/i.test(html)) {
-    html = html.replace(
-      /<\/html\s*>/i,
-      "</body>\n</html>"
-    );
+    html = html.replace(/<\/html\s*>/i, "</body>\n</html>");
   }
 
   return html.trim();
 }
 
-/**
- * Automatically fixes all CTA anchor links.
- * Every CTA points to the exact advertiser offer URL.
- * target="_top" opens the offer outside the landing iframe.
- */
 function enforceOfferCtaLinks(
   html: string,
   offerUrl: string
@@ -106,13 +98,7 @@ function enforceOfferCtaLinks(
         escapedUrl +
         '" target="_top" rel="noopener noreferrer"';
 
-      return (
-        "<a" +
-        attributes +
-        ">" +
-        innerHtml +
-        "</a>"
-      );
+      return "<a" + attributes + ">" + innerHtml + "</a>";
     }
   );
 }
@@ -144,18 +130,14 @@ export async function POST(request: NextRequest) {
 
     if (!supabaseUrl || !supabaseKey) {
       return NextResponse.json(
-        {
-          error: "Supabase configuration is missing.",
-        },
+        { error: "Supabase configuration is missing." },
         { status: 500 }
       );
     }
 
     if (!accountId || !apiToken) {
       return NextResponse.json(
-        {
-          error: "Cloudflare AI configuration is missing.",
-        },
+        { error: "Cloudflare AI configuration is missing." },
         { status: 500 }
       );
     }
@@ -188,26 +170,56 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // SECURITY: Only verified and approved users may use AI.
+    if (!user.email_confirmed_at) {
+      return NextResponse.json(
+        { error: "Please verify your email first." },
+        { status: 403 }
+      );
+    }
+
+    const { data: access, error: accessError } = await supabase
+      .from("user_access")
+      .select("approval_status, email_verified_at")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (accessError) {
+      console.error("User access check failed:", accessError);
+
+      return NextResponse.json(
+        { error: "Could not verify account access." },
+        { status: 500 }
+      );
+    }
+
+    if (
+      !access ||
+      access.approval_status !== "approved" ||
+      !access.email_verified_at
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            access?.approval_status === "rejected"
+              ? "Your account access has been rejected."
+              : "Your account is waiting for admin approval.",
+        },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
 
-    const offerUrl = String(
-      body.offerUrl || ""
-    ).trim();
-
-    const offerDetails = String(
-      body.offerDetails || ""
-    ).trim();
-
+    const offerUrl = String(body.offerUrl || "").trim();
+    const offerDetails = String(body.offerDetails || "").trim();
     const pageStyle = String(
       body.pageStyle || "Modern and professional"
     ).trim();
 
     if (!offerUrl || !offerDetails) {
       return NextResponse.json(
-        {
-          error:
-            "Offer URL and offer details are required.",
-        },
+        { error: "Offer URL and offer details are required." },
         { status: 400 }
       );
     }
@@ -218,35 +230,26 @@ export async function POST(request: NextRequest) {
       parsedUrl = new URL(offerUrl);
     } catch {
       return NextResponse.json(
-        {
-          error: "Please enter a valid offer URL.",
-        },
+        { error: "Please enter a valid offer URL." },
         { status: 400 }
       );
     }
 
-    if (
-      !["http:", "https:"].includes(parsedUrl.protocol)
-    ) {
+    if (!["http:", "https:"].includes(parsedUrl.protocol)) {
       return NextResponse.json(
-        {
-          error:
-            "Only HTTP and HTTPS URLs are allowed.",
-        },
+        { error: "Only HTTP and HTTPS URLs are allowed." },
         { status: 400 }
       );
     }
 
     if (offerDetails.length > 12000) {
       return NextResponse.json(
-        {
-          error: "Offer details are too long.",
-        },
+        { error: "Offer details are too long." },
         { status: 400 }
       );
     }
 
-    // Reserve daily AI generation quota.
+    // Reserve daily AI generation quota only after approval check.
     const {
       data: quota,
       error: quotaError,
@@ -254,10 +257,7 @@ export async function POST(request: NextRequest) {
 
     if (quotaError) {
       return NextResponse.json(
-        {
-          error:
-            "Could not check your AI usage limit.",
-        },
+        { error: "Could not check your AI usage limit." },
         { status: 500 }
       );
     }
@@ -265,8 +265,7 @@ export async function POST(request: NextRequest) {
     if (!quota?.allowed) {
       return NextResponse.json(
         {
-          error:
-            "Daily AI generation limit reached.",
+          error: "Daily AI generation limit reached.",
           usage: quota,
         },
         { status: 429 }
@@ -378,10 +377,7 @@ Generate the complete HTML now.
     const aiData = await aiResponse.json();
 
     if (!aiResponse.ok) {
-      console.error(
-        "Cloudflare AI error:",
-        aiData
-      );
+      console.error("Cloudflare AI error:", aiData);
 
       return NextResponse.json(
         {
@@ -393,34 +389,21 @@ Generate the complete HTML now.
       );
     }
 
-    const message =
-      aiData.choices?.[0]?.message;
-
-    const rawContent = extractText(
-      message?.content
-    );
-
-    // Normalize AI HTML, then enforce the exact offer URL.
+    const message = aiData.choices?.[0]?.message;
+    const rawContent = extractText(message?.content);
     const normalizedHtml = normalizeHtml(rawContent);
 
     const html = normalizedHtml
-      ? enforceOfferCtaLinks(
-          normalizedHtml,
-          offerUrl
-        )
+      ? enforceOfferCtaLinks(normalizedHtml, offerUrl)
       : "";
 
     if (!html || !/<html[\s>]/i.test(html)) {
-      console.error(
-        "AI response diagnostics:",
-        {
-          contentType: typeof message?.content,
-          finishReason:
-            aiData.choices?.[0]?.finish_reason,
-          contentLength: rawContent.length,
-          preview: rawContent.slice(0, 500),
-        }
-      );
+      console.error("AI response diagnostics:", {
+        contentType: typeof message?.content,
+        finishReason: aiData.choices?.[0]?.finish_reason,
+        contentLength: rawContent.length,
+        preview: rawContent.slice(0, 500),
+      });
 
       return NextResponse.json(
         {
@@ -437,18 +420,11 @@ Generate the complete HTML now.
       html,
       usage: quota,
     });
-
   } catch (error) {
-    console.error(
-      "AI generation error:",
-      error
-    );
+    console.error("AI generation error:", error);
 
     return NextResponse.json(
-      {
-        error:
-          "Something went wrong. Please try again.",
-      },
+      { error: "Something went wrong. Please try again." },
       { status: 500 }
     );
   }
