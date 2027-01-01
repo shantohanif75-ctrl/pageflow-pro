@@ -26,6 +26,7 @@ import {
   getDatabasePages,
   type DatabaseLandingPage,
 } from "@/lib/database";
+import ApprovedAccessGuard from "./components/approved-access-guard";
 
 type AnalyticsEvent = {
   page_id: string;
@@ -89,6 +90,26 @@ export default function Dashboard() {
         if (sessionError) throw sessionError;
 
         if (!session) {
+          router.replace("/login");
+          return;
+        }
+
+        // Verify email and admin approval before loading dashboard data.
+        const { data: access, error: accessError } = await supabase
+          .from("user_access")
+          .select("approval_status, email_verified_at")
+          .eq("user_id", session.user.id)
+          .maybeSingle();
+
+        if (accessError) throw accessError;
+
+        if (
+          !session.user.email_confirmed_at ||
+          !access ||
+          access.approval_status !== "approved" ||
+          !access.email_verified_at
+        ) {
+          await supabase.auth.signOut();
           router.replace("/login");
           return;
         }
@@ -481,6 +502,8 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
+      <ApprovedAccessGuard />
+
       <div className="flex min-h-screen">
         <aside
           className={`fixed inset-y-0 left-0 z-50 w-64 border-r border-slate-200 bg-white p-5 transition-transform lg:static lg:translate-x-0 ${
