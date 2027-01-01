@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import CampaignReport from "./campaign-report";
+import ApprovedAccessGuard from "../../components/approved-access-guard";
 import {
   ArrowLeft,
   Eye,
@@ -143,9 +144,38 @@ export default function LandingPageAnalytics() {
 
       const {
         data: { session },
+        error: sessionError,
       } = await supabase.auth.getSession();
 
+      if (sessionError) throw sessionError;
+
       if (!session) {
+        router.replace("/login");
+        return;
+      }
+
+      // Require confirmed email.
+      if (!session.user.email_confirmed_at) {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      // Require administrator approval.
+      const { data: access, error: accessError } = await supabase
+        .from("user_access")
+        .select("approval_status, email_verified_at")
+        .eq("user_id", session.user.id)
+        .maybeSingle();
+
+      if (accessError) throw accessError;
+
+      if (
+        !access ||
+        access.approval_status !== "approved" ||
+        !access.email_verified_at
+      ) {
+        await supabase.auth.signOut();
         router.replace("/login");
         return;
       }
@@ -201,6 +231,16 @@ export default function LandingPageAnalytics() {
 
   useEffect(() => {
     loadReport();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        router.replace("/login");
+      }
+    });
+
+    return () => subscription.unsubscribe();
   }, [id]);
 
   function applyPreset(value: Preset) {
@@ -418,6 +458,8 @@ export default function LandingPageAnalytics() {
 
   return (
     <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
+      <ApprovedAccessGuard />
+
       <div className="mx-auto max-w-6xl">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Link
