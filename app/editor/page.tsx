@@ -59,6 +59,7 @@ export default function EditorPage() {
   const [pageName, setPageName] = useState("My Landing Page");
   const [pageId, setPageId] = useState("");
   const [pageSlug, setPageSlug] = useState("");
+  const [customSlug, setCustomSlug] = useState("");
   const [device, setDevice] = useState("desktop");
   const [saved, setSaved] = useState(false);
   const [published, setPublished] = useState(false);
@@ -70,6 +71,11 @@ export default function EditorPage() {
   const publicUrl =
     typeof window !== "undefined" && pageSlug
       ? `${window.location.origin}/p/${pageSlug}`
+      : "";
+
+  const slugPreview =
+    typeof window !== "undefined" && customSlug.trim()
+      ? `${window.location.origin}/p/${customSlug.trim()}`
       : "";
 
   useEffect(() => {
@@ -103,6 +109,7 @@ export default function EditorPage() {
 
           setPageId(page.id);
           setPageSlug(page.slug);
+          setCustomSlug(page.slug);
           setPageName(page.name);
           setCode(page.code);
           setSaved(true);
@@ -168,10 +175,12 @@ export default function EditorPage() {
         userId: session.user.id,
         name: pageName,
         code,
+        slug: pageId ? undefined : customSlug.trim() || undefined,
       });
 
       setPageId(page.id);
       setPageSlug(page.slug);
+      setCustomSlug(page.slug);
       setPageName(page.name);
       setSaved(true);
       setPublished(page.status === "published");
@@ -218,6 +227,7 @@ export default function EditorPage() {
         userId: session.user.id,
         name: pageName,
         code,
+        slug: pageId ? undefined : customSlug.trim() || undefined,
       });
 
       const publishedPage = await publishDatabasePage(
@@ -227,6 +237,7 @@ export default function EditorPage() {
 
       setPageId(publishedPage.id);
       setPageSlug(publishedPage.slug);
+      setCustomSlug(publishedPage.slug);
       setPageName(publishedPage.name);
       setSaved(true);
       setPublished(true);
@@ -325,6 +336,44 @@ export default function EditorPage() {
           placeholder="Enter landing page name"
           className="w-full max-w-xl rounded-lg border border-slate-300 px-3 py-3 text-sm outline-none focus:border-blue-500"
         />
+
+        <label className="mb-2 mt-4 block text-sm font-semibold text-slate-700">
+          Custom URL Slug
+        </label>
+
+        <div className="flex w-full max-w-xl items-center overflow-hidden rounded-lg border border-slate-300 bg-white">
+          <span className="whitespace-nowrap bg-slate-100 px-3 py-3 text-sm text-slate-500">
+            /p/
+          </span>
+
+          <input
+            type="text"
+            value={customSlug}
+            disabled={!!pageId}
+            onChange={(event) => {
+              setCustomSlug(event.target.value);
+              setSaved(false);
+              setPublished(false);
+              setMessage("");
+            }}
+            placeholder="shell300"
+            maxLength={60}
+            className="min-w-0 flex-1 px-3 py-3 text-sm outline-none disabled:bg-slate-100 disabled:text-slate-500"
+          />
+        </div>
+
+        <p className="mt-2 max-w-xl text-xs text-slate-500">
+          Use 2–60 lowercase letters, numbers or hyphens. Leave blank to generate automatically.
+          {pageId
+            ? " Existing page URLs cannot be changed."
+            : ""}
+        </p>
+
+        {!pageId && slugPreview && (
+          <p className="mt-2 max-w-xl break-all text-sm text-blue-600">
+            URL Preview: {slugPreview}
+          </p>
+        )}
 
         {published && publicUrl && (
           <div className="mt-4 max-w-xl rounded-xl border border-green-200 bg-green-50 p-4">
