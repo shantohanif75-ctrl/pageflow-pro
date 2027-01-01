@@ -28,6 +28,7 @@ export default function AIStudioPage() {
 
   const [offerUrl, setOfferUrl] = useState("");
   const [offerDetails, setOfferDetails] = useState("");
+  const [customSlug, setCustomSlug] = useState("");
   const [pageStyle, setPageStyle] = useState(
     "Modern and professional"
   );
@@ -43,6 +44,11 @@ export default function AIStudioPage() {
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+
+  const slugPreview =
+    typeof window !== "undefined" && customSlug.trim()
+      ? `${window.location.origin}/p/${customSlug.trim()}`
+      : "";
 
   useEffect(() => {
     let active = true;
@@ -167,6 +173,7 @@ export default function AIStudioPage() {
         userId: session.user.id,
         name: "AI Landing Page",
         code: html,
+        slug: customSlug.trim() || undefined,
       });
 
       router.push(`/editor?id=${encodeURIComponent(page.id)}`);
@@ -241,6 +248,37 @@ export default function AIStudioPage() {
             <h3 className="mb-5 text-lg font-extrabold">
               Landing Page Instructions
             </h3>
+
+            <label className="mb-2 block text-sm font-bold">
+              Custom URL Slug (Optional)
+            </label>
+
+            <div className="mb-2 flex items-center overflow-hidden rounded-xl border border-slate-200">
+              <span className="whitespace-nowrap bg-slate-100 px-3 py-3 text-sm text-slate-500">
+                /p/
+              </span>
+
+              <input
+                value={customSlug}
+                onChange={(e) => {
+                  setCustomSlug(e.target.value);
+                  setMessage("");
+                }}
+                placeholder="grocery500"
+                maxLength={60}
+                className="min-w-0 flex-1 px-3 py-3 text-sm outline-none focus:border-purple-500"
+              />
+            </div>
+
+            <p className="mb-2 text-xs text-slate-500">
+              2–60 lowercase letters, numbers or hyphens. Leave blank for automatic URL.
+            </p>
+
+            {slugPreview && (
+              <p className="mb-5 break-all text-sm text-purple-600">
+                URL Preview: {slugPreview}
+              </p>
+            )}
 
             <label className="mb-2 block text-sm font-bold">
               Offer URL
