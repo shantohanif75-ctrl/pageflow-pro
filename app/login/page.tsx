@@ -21,27 +21,70 @@ export default function LoginPage() {
     try {
       if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
-          email,
+          email: email.trim(),
           password,
         });
 
         if (error) throw error;
 
         if (data.session) {
-          router.push("/");
-          return;
+          await supabase.auth.signOut();
         }
 
-        setMessage("Account created. Please check your email to confirm your account.");
+        setMessage(
+          "Account created. Please verify your email. Your account will remain pending until an admin approves it."
+        );
+        return;
+      }
+
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+
+      if (error) throw error;
+
+      const user = data.user;
+
+      if (!user.email_confirmed_at) {
+        await supabase.auth.signOut();
+        setMessage("Please verify your email before logging in.");
+        return;
+      }
+
+      const { data: access, error: accessError } = await supabase
+        .from("user_access")
+        .select("approval_status, email_verified_at")
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (accessError) throw accessError;
+
+      if (!access) {
+        await supabase.auth.signOut();
+        setMessage("Your account is waiting for admin approval.");
+        return;
+      }
+
+      if (access.approval_status === "rejected") {
+        await supabase.auth.signOut();
+        setMessage("Your account access has been rejected by the admin.");
+        return;
+      }
+
+      if (
+        access.approval_status !== "approved" ||
+        !access.email_verified_at
+      ) {
+        await supabase.auth.signOut();
+        setMessage("Your email is verified. Your account is waiting for admin approval.");
+        return;
+      }
+
+      if (user.email?.toLowerCase() === "islamhanif122@gmail.com") {
+        router.replace("/admin");
       } else {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-
-        if (error) throw error;
-
-        router.push("/");
+        router.replace("/");
       }
     } catch (error) {
       setMessage(
