@@ -16,6 +16,7 @@ import {
 
 import { supabase } from "@/lib/supabase";
 import { saveDatabasePage } from "@/lib/database";
+import ApprovedAccessGuard from "../components/approved-access-guard";
 
 type Usage = {
   used: number;
@@ -50,19 +51,47 @@ export default function AIStudioPage() {
       ? `${window.location.origin}/p/${customSlug.trim()}`
       : "";
 
+  async function verifyApprovedAccess() {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError) throw authError;
+
+    if (!user || !user.email_confirmed_at) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      throw new Error("Please verify your email and login again.");
+    }
+
+    const { data: access, error: accessError } = await supabase
+      .from("user_access")
+      .select("approval_status, email_verified_at")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (accessError) throw accessError;
+
+    if (
+      !access ||
+      access.approval_status !== "approved" ||
+      !access.email_verified_at
+    ) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      throw new Error("Your account is not approved by the admin.");
+    }
+
+    return user;
+  }
+
   useEffect(() => {
     let active = true;
 
     async function loadUsage() {
       try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-
-        if (!session) {
-          router.replace("/login");
-          return;
-        }
+        await verifyApprovedAccess();
 
         const { data, error } = await supabase.rpc(
           "get_ai_generation_usage"
@@ -88,8 +117,17 @@ export default function AIStudioPage() {
 
     loadUsage();
 
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || !session) {
+        router.replace("/login");
+      }
+    });
+
     return () => {
       active = false;
+      subscription.unsubscribe();
     };
   }, [router]);
 
@@ -106,11 +144,13 @@ export default function AIStudioPage() {
     setHtml("");
 
     try {
+      const user = await verifyApprovedAccess();
+
       const {
         data: { session },
       } = await supabase.auth.getSession();
 
-      if (!session) {
+      if (!session || session.user.id !== user.id) {
         router.replace("/login");
         return;
       }
@@ -135,9 +175,11 @@ export default function AIStudioPage() {
       }
 
       if (!response.ok) {
-        throw new Error(
-          data.error || "AI generation failed."
-        );
+        throw new Error(data.error || "AI generation failed.");
+      }
+
+      if (!data.html || typeof data.html !== "string") {
+        throw new Error("AI did not return valid HTML. Please try again.");
       }
 
       setHtml(data.html);
@@ -160,17 +202,10 @@ export default function AIStudioPage() {
     setMessage("");
 
     try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (!session) {
-        router.replace("/login");
-        return;
-      }
+      const user = await verifyApprovedAccess();
 
       const page = await saveDatabasePage({
-        userId: session.user.id,
+        userId: user.id,
         name: "AI Landing Page",
         code: html,
         slug: customSlug.trim() || undefined,
@@ -198,6 +233,8 @@ export default function AIStudioPage() {
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
+      <ApprovedAccessGuard />
+
       <header className="flex flex-wrap items-center justify-between gap-3 border-b bg-white px-4 py-4 sm:px-8">
         <div className="flex items-center gap-3">
           <Link
