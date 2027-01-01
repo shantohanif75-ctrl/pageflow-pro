@@ -22,6 +22,15 @@ function createSlug(name: string) {
   return `${base}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+function normalizeCustomSlug(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 export async function getDatabasePages(userId: string) {
   const { data, error } = await supabase
     .from("landing_pages")
@@ -51,6 +60,7 @@ export async function saveDatabasePage(input: {
   userId: string;
   name: string;
   code: string;
+  slug?: string;
 }) {
   const name = input.name.trim() || "Untitled Landing Page";
 
@@ -72,19 +82,41 @@ export async function saveDatabasePage(input: {
     return data as DatabaseLandingPage;
   }
 
+  const requestedSlug = input.slug?.trim();
+  const slug = requestedSlug
+    ? normalizeCustomSlug(requestedSlug)
+    : createSlug(name);
+
+  if (
+    requestedSlug &&
+    (!slug || slug.length < 2 || slug.length > 60)
+  ) {
+    throw new Error(
+      "Custom URL must be 2–60 characters and use only letters, numbers, or hyphens."
+    );
+  }
+
   const { data, error } = await supabase
     .from("landing_pages")
     .insert({
       user_id: input.userId,
       name,
-      slug: createSlug(name),
+      slug,
       code: input.code,
       status: "draft",
     })
     .select()
     .single();
 
-  if (error) throw error;
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error(
+        "This URL slug is already taken. Please choose another one."
+      );
+    }
+
+    throw error;
+  }
 
   return data as DatabaseLandingPage;
 }
