@@ -20,6 +20,7 @@ import {
   saveDatabasePage,
   publishDatabasePage,
 } from "@/lib/database";
+import ApprovedAccessGuard from "../components/approved-access-guard";
 
 const DEFAULT_CODE = `<!DOCTYPE html>
 <html lang="en">
@@ -78,22 +79,48 @@ export default function EditorPage() {
       ? `${window.location.origin}/p/${customSlug.trim()}`
       : "";
 
+  // Verify that the signed-in user has approved access.
+  async function verifyApprovedAccess() {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError) throw authError;
+
+    if (!user || !user.email_confirmed_at) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      throw new Error("Please verify your email and login again.");
+    }
+
+    const { data: access, error: accessError } = await supabase
+      .from("user_access")
+      .select("approval_status, email_verified_at")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (accessError) throw accessError;
+
+    if (
+      !access ||
+      access.approval_status !== "approved" ||
+      !access.email_verified_at
+    ) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      throw new Error("Your account does not have approved access.");
+    }
+
+    return user;
+  }
+
   useEffect(() => {
     let active = true;
 
     async function loadEditor() {
       try {
-        const {
-          data: { session },
-          error: sessionError,
-        } = await supabase.auth.getSession();
-
-        if (sessionError) throw sessionError;
-
-        if (!session) {
-          router.replace("/login");
-          return;
-        }
+        const user = await verifyApprovedAccess();
 
         const params = new URLSearchParams(window.location.search);
         const id = params.get("id");
@@ -101,7 +128,7 @@ export default function EditorPage() {
         if (id) {
           const page = await getDatabasePage(id);
 
-          if (!page || page.user_id !== session.user.id) {
+          if (!page || page.user_id !== user.id) {
             throw new Error("Landing page not found.");
           }
 
@@ -158,21 +185,11 @@ export default function EditorPage() {
     setMessage("");
 
     try {
-      const {
-        data: { session },
-        error: sessionError,
-      } = await supabase.auth.getSession();
-
-      if (sessionError) throw sessionError;
-
-      if (!session) {
-        router.replace("/login");
-        return;
-      }
+      const user = await verifyApprovedAccess();
 
       const page = await saveDatabasePage({
         id: pageId || undefined,
-        userId: session.user.id,
+        userId: user.id,
         name: pageName,
         code,
         slug: pageId ? undefined : customSlug.trim() || undefined,
@@ -210,21 +227,11 @@ export default function EditorPage() {
     setMessage("");
 
     try {
-      const {
-        data: { session },
-        error: sessionError,
-      } = await supabase.auth.getSession();
-
-      if (sessionError) throw sessionError;
-
-      if (!session) {
-        router.replace("/login");
-        return;
-      }
+      const user = await verifyApprovedAccess();
 
       const page = await saveDatabasePage({
         id: pageId || undefined,
-        userId: session.user.id,
+        userId: user.id,
         name: pageName,
         code,
         slug: pageId ? undefined : customSlug.trim() || undefined,
@@ -232,7 +239,7 @@ export default function EditorPage() {
 
       const publishedPage = await publishDatabasePage(
         page.id,
-        session.user.id
+        user.id
       );
 
       setPageId(publishedPage.id);
@@ -280,6 +287,8 @@ export default function EditorPage() {
 
   return (
     <main className="min-h-screen bg-slate-100">
+      <ApprovedAccessGuard />
+
       <header className="flex flex-wrap items-center justify-between gap-3 border-b bg-white px-4 py-4">
         <div className="flex items-center gap-3">
           <button
@@ -314,7 +323,11 @@ export default function EditorPage() {
             className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
           >
             <Globe size={16} />
-            {publishing ? "Publishing..." : published ? "Update Publish" : "Publish Page"}
+            {publishing
+              ? "Publishing..."
+              : published
+              ? "Update Publish"
+              : "Publish Page"}
           </button>
         </div>
       </header>
@@ -364,9 +377,7 @@ export default function EditorPage() {
 
         <p className="mt-2 max-w-xl text-xs text-slate-500">
           Use 2–60 lowercase letters, numbers or hyphens. Leave blank to generate automatically.
-          {pageId
-            ? " Existing page URLs cannot be changed."
-            : ""}
+          {pageId ? " Existing page URLs cannot be changed." : ""}
         </p>
 
         {!pageId && slugPreview && (
